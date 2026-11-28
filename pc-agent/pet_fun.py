@@ -30,7 +30,31 @@ LOVE_CHAIN = ["Do you love me? 🥺", "Really? 🥹", "Do you really really love
 LOVE_OPTS = (("Yes 💖", "love:yes"), ("Sooo much 💕", "love:alot"), ("Hmm… 🤔", "love:hmm"))
 LOVE_END = ["Okay… I believe you 💕 I love you too!! 💖💖", "Hehe, I love you sooo much too!! 🥰💞",
             "Yay!! Forever and ever! 💖 I love you too!"]
-LOVE_HMM = ["You don't love me?? 🥺💧", "Hmm?! 😭 Say yes pleeease 🥺", "*sniff* 🥺💧 ask again…"]
+LOVE_HMM = ["You don't love me?? 🥺💧", "Hmm?! 😭 Say yes pleeease 🥺", "*sniff* 🥺💧 ask again…",
+            "Hmm?? 😭 My heart just went crack 💔", "Waaah 😭 why hmm??"]
+LOVE_AGAIN = ["Now do you love me? 🥺💧", "Say it properly this time… do you love me? 🥺", "*sniff* …do you love me? 🥺💧",
+              "Please say yes 🥺👉👈 Do you love me?"]
+# what BOT says back to "Yes" / "Sooo much", matched to the question it asked
+LOVE_REPLY = {
+    "Do you love me? 🥺": ("Yay! 💖 Hehe", "SOOO MUCH?! 🥹💖💖 My heart!!"),
+    "Really? 🥹": ("Really really? 🥹💕 Okay!", "Waaah really?! 😭💖 I'm so happy!"),
+    "Do you really really love me? 🥺💕": ("Hehe, I knew it 🥰", "Really really sooo much?! 🥹💞💞"),
+    "More than cookies? 🍪🥺": ("More than cookies?! That's a lot! 🍪💖", "Even more than ALL the cookies?! 🍪🍪🥹💖"),
+    "Promise? 🤙🥺": ("Pinky promise accepted 🤙💖", "Biggest promise ever!! 🤙✨💖"),
+    "Say it one more time… 🥺": ("Hehe, I'll never get tired of it 🥰", "Aaaa say it again and again!! 🥹💗💗"),
+    "Will you love me forever? 💞": ("Forever and ever 💞", "Forever AND sooo much?! Best day ever!! 💞✨"),
+    "Even when I'm grumpy? 😤🥺": ("Even when I'm grumpy! 😤💖 Hehe", "Even grumpy me?! 🥹 You're the best 😤💞"),
+    "Even when I'm sleepy? 😴💙": ("Sleepy me says thank you 😴💙", "Waaah, even sleepy me! 😴💖💖"),
+    "Do you love me the most? 🥹": ("The most?! 🥹 Hehe 💖", "THE MOST and sooo much?! 🥹💖💖💖"),
+    "Pinky promise? 🤙💖": ("Pinky promise! 🤙 No take backs 💖", "Super pinky promise!! 🤙🤙✨💖"),
+    "Do you love me? 🥺💗": ("Yay! I love you too 💗", "Sooo much?! 🥹 I love you sooo much more! 💗💗"),
+    "Will you never leave me? 🥺": ("Okay 🥹 I'll stay right here with you too 💙", "Never ever? 🥹 Me neither, I'm always here 💙💖"),
+    "Am I your favourite? 🥹✨": ("I'm your favourite?! 🥹✨", "Your sooo favourite?! 🥹✨ Best feeling ever!"),
+}
+LOVE_YES = ["Yay! 💖", "Hehe 🥰💕", "Aww, really? 🥹💖", "You said yes!! 💖"]
+LOVE_ALOT = ["SOOO MUCH?! 🥹💖💖", "Waaah I'm so happy!! 😭💕", "My heart is melting 🫠💗", "That's the best answer!! 💞✨"]
+LOVE_END_ALOT = ["Sooo much?! Then I love you sooo sooo much more!! 🥹💖💖💖", "My heart is SO full right now 🥹💞✨ I love you!!",
+                 "Best answer ever!! 💖 I love you to the moon and back 🌙💕"]
 HUG = ["I'm here for you 💙", "Hug! 🤗 Everything will be okay 💙", "Squeeeze! 🤗💕", "I'll always be here 💙🫂"]
 HUG_END = ["Thank you… 💙", "That was a good hug 🥰", "I feel so loved 💕"]
 SWEET = ["I'm proud of you 💙", "You're doing better than you think 💙", "You're amazing, you know that? ✨",
@@ -202,7 +226,14 @@ class Fun:
 
     def _ask_love(self, st):
         lv = self.love
-        q = LOVE_CHAIN[0] if lv["i"] == 0 else random.choice(LOVE_CHAIN[1:])
+        if lv.pop("after_hmm", False):
+            q = random.choice(LOVE_AGAIN)
+        elif lv["i"] == 0:
+            q = LOVE_CHAIN[0]
+        else:  # a different question from the last one
+            q = random.choice([c for c in LOVE_CHAIN[1:] if c != lv.get("q")])
+        lv["q"] = q
+        lv["next_at"] = 0.0
         lv["i"] += 1
         lv["asked"] = time.perf_counter()
         self.say(st, q, 12, LOVE_OPTS)
@@ -453,28 +484,43 @@ class Fun:
             if not self.love:
                 return False
             lv = self.love
-            if val == "hmm":
+            if val == "hmm":  # cry, then ask again (a little longer chain)
                 lv["left"] += 2
                 lv["cry_until"] = now + 2.6
+                lv["after_hmm"] = True
+                lv["next_at"] = 0.0
                 self.sound("sad")
                 self.say(st, random.choice(LOVE_HMM), 2.6)
                 return True
-            self.count(st, "love_yes")
-            self.life.cheer(happy=2)
-            p._burst(st, "heart", 3)
-            self.sound("happy")
+            alot = val == "alot"
+            self.count(st, "love_yes", 2 if alot else 1)
+            self.life.cheer(happy=4 if alot else 2)
             lv["left"] -= 1
+            lv["repeat"] = 0
+            lv["last"] = val
+            if alot:  # super excited: jump, lots of hearts and confetti
+                p._burst(st, "heart", 10)
+                self._sparkle_burst(st)
+                if not p.dragging and not self.perch:
+                    p.vy = -650.0
+                    p.flying = True
+            else:  # happy blush, a few hearts
+                p._burst(st, "heart", 4)
+            self.sound("happy")
             if lv["left"] <= 0:
                 self.love = None
-                self.say(st, random.choice(LOVE_END), 5)
-                self.react(st, "love", 4)
-                p._burst(st, "heart", 14)
-                self.coins(st, 3)
-                if self.life.add_xp(3):
+                self.say(st, random.choice(LOVE_END_ALOT if alot else LOVE_END), 5)
+                self.react(st, "excited" if alot else "love", 4)
+                p._burst(st, "heart", 16 if alot else 12)
+                self.coins(st, 5 if alot else 3)
+                if self.life.add_xp(5 if alot else 3):
                     p._level_up(st)
-            else:
-                lv["repeat"] = 0
-                self._ask_love(st)
+            else:  # answer back first, then the next question
+                yes, much = LOVE_REPLY.get(lv.get("q", ""), (random.choice(LOVE_YES), random.choice(LOVE_ALOT)))
+                secs = 2.6 if alot else 2.1
+                self.say(st, much if alot else yes, secs)
+                self.react(st, "excited" if alot else "love", secs)
+                lv["next_at"] = now + secs
             return True
         if key == "feel":
             self._answer_feel(st, val)
@@ -694,6 +740,10 @@ class Fun:
             elif lv.get("cry_until"):
                 lv["cry_until"] = 0.0
                 self._ask_love(st)
+            elif lv.get("next_at"):  # BOT is answering back: happy face, then the next question
+                fx["mood"] = "excited" if lv.get("last") == "alot" else "love"
+                if now >= lv["next_at"]:
+                    self._ask_love(st)
             elif now - lv.get("asked", now) > 12.5 and not st["speech"]:
                 if lv["repeat"] == 0:
                     lv["repeat"] = 1
