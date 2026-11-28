@@ -42,7 +42,7 @@ jobs:
       - name: Get packages
         run: |
           flutter pub get
-          V=$(flutter pub deps --style=compact | grep -E "^- (sensors_plus|file_picker|speech_to_text|web_socket_channel|shared_preferences) " | sed ':a;N;$!ba;s/\n/%0A/g')
+          V=$(flutter pub deps --style=compact | grep -E "^- (sensors_plus|file_picker|speech_to_text|web_socket_channel|shared_preferences|record|wakelock_plus) " | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::notice title=Package versions::$V"
           echo "::notice title=Flutter::$(flutter --version | head -1)"
 

@@ -90,17 +90,20 @@ class Watcher:
     """Turns PC changes into alerts for the phone."""
 
     def __init__(self):
-        self._downloads = self._scan()
+        scan = self._scan()
+        self._downloads = scan or set()
+        self._downloads_ok = scan is not None
         self._battery_warned = False
         self._was_locked = is_locked()
 
     @staticmethod
-    def _scan() -> set[str]:
+    def _scan() -> set[str] | None:
+        """File names in Downloads, or None if the folder couldn't be read right now."""
         try:
             return {e.name for e in os.scandir(DOWNLOADS)
                     if e.is_file() and not e.name.lower().endswith(PARTIAL) and not e.name.startswith("~")}
         except OSError:
-            return set()
+            return None
 
     def check(self, h: dict, phone_nearby: bool) -> list[dict]:
         alerts = []
@@ -114,9 +117,14 @@ class Watcher:
                 self._battery_warned = False
         # finished downloads
         files = self._scan()
-        for name in sorted(files - self._downloads):
-            alerts.append(_alert("download", "Download finished ✅", name))
-        self._downloads = files
+        if files is not None:  # (a failed read must not make every old file look "new")
+            new = sorted(files - self._downloads) if self._downloads_ok else []
+            if len(new) > 5:  # many at once = files copied / moved in, not downloads finishing
+                alerts.append(_alert("download", "New files in Downloads 📥", f"{len(new)} files arrived"))
+            else:
+                for name in new:
+                    alerts.append(_alert("download", "Download finished ✅", name))
+            self._downloads, self._downloads_ok = files, True
         # unlocked while you were away
         locked = is_locked()
         if self._was_locked and not locked and not phone_nearby:

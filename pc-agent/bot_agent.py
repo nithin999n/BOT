@@ -40,6 +40,7 @@ import health
 import router
 import routines
 import pet_more
+from phone_mic import MIC, has_cable
 import pet_ui
 import pet_world
 import reminders
@@ -948,6 +949,23 @@ async def dispatch(sess: Session, msg: dict) -> None:
                 PET.fun_cmd("more_cmd", action, value)
         await asyncio.sleep(0.4)
         await send(sess.ws, type="pet_world", **PET.world())
+    elif kind == "mic_start":  # talk into the phone, hear it on the laptop
+        ok, message = await asyncio.to_thread(MIC.start, sess, str(msg.get("mode", "speaker")),
+                                              int(_num(msg.get("rate"), 16000, 8000, 48000)))
+        MIC.set_gain(msg.get("gain", 1.0))
+        await send(sess.ws, type="mic_state", on=ok, mode=MIC.mode if ok else "", message=message,
+                   cable=await asyncio.to_thread(has_cable))
+        if ok:
+            PET.mic_on = True
+    elif kind == "mic_stop":
+        MIC.stop(sess)
+        PET.mic_on = MIC.on
+        await send(sess.ws, type="mic_state", on=False, mode="", message="")
+    elif kind == "mic_gain":
+        MIC.set_gain(msg.get("value", 1.0))
+    elif kind == "mic_check":
+        await send(sess.ws, type="mic_state", on=MIC.on and MIC.owner is sess, mode=MIC.mode, message="",
+                   cable=await asyncio.to_thread(has_cable))
     elif kind == "chat":  # "Talk to BOT" from the phone
         text = str(msg.get("text", "")).strip()[:500]
         if text:
@@ -1095,7 +1113,7 @@ def make_handler(cfg: dict):
                    away_alerts=list(ALERTS),
                    features=["cursor", "screen", "touchpad", "keys", "bubble", "ai", "keyword",
                              "routines", "files", "clipboard", "style", "health", "alerts", "gamepad", "pet",
-                             "world", "travel", "find_phone", "music", "notify"],
+                             "world", "travel", "find_phone", "music", "notify", "phone_mic"],
                    now_playing=(PET.fun.media.now if PET.fun else {}))
         ALERTS.clear()
         sess = Session(ws)
@@ -1103,7 +1121,8 @@ def make_handler(cfg: dict):
         PET.react("happy", 2.0)
         try:
             async for raw in ws:
-                if not isinstance(raw, str):
+                if not isinstance(raw, str):  # binary = live voice from the phone's mic
+                    MIC.feed(sess, raw)
                     continue
                 try:
                     msg = json.loads(raw)
@@ -1120,6 +1139,8 @@ def make_handler(cfg: dict):
             pass
         finally:
             SESSIONS.discard(sess)
+            MIC.stop(sess)
+            PET.mic_on = MIC.on
             sess.close()
             log.info("Phone disconnected (%s)", ip)
 

@@ -13,6 +13,7 @@ import 'dashboard_page.dart';
 import 'face.dart';
 import 'find_phone.dart';
 import 'gamepad_page.dart';
+import 'phone_mic_page.dart';
 import 'routines_page.dart';
 import 'safety_word.dart';
 import 'screen_page.dart';
@@ -239,6 +240,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onTap: () {
               Navigator.pop(ctx);
               _open(AirMousePage(conn: conn));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.record_voice_over),
+            title: const Text('Talk through laptop'),
+            subtitle: const Text('Speak into your phone, your voice comes out of the laptop (or use it as the laptop's mic)'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _open(PhoneMicPage(conn: conn));
             },
           ),
           ListTile(

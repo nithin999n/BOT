@@ -743,7 +743,7 @@ class More:
             return
         for ev in self.house.events:
             if ev[0] == "click":
-                p._q.put(("fun", "more", "house_click"))
+                p._q.put(("fun", "more_cmd", "house_click"))
         self.house.events.clear()
         hour = ctx["hour"]
         night = hour >= 21 or hour < 6

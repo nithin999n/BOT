@@ -61,6 +61,7 @@ class BotConnection extends ChangeNotifier {
   final petStats = ValueNotifier<Map<String, dynamic>?>(null); // desktop BOT: level, hunger, happy, outfit
   final world = ValueNotifier<Map<String, dynamic>?>(null); // love meter, badges, diary, moods, moments...
   final nowPlaying = ValueNotifier<Map<String, dynamic>?>(null); // music playing on the PC
+  final micState = ValueNotifier<Map<String, dynamic>?>(null); // phone mic -> laptop status
   bool botOnPhone = false; // the desktop BOT followed you to the phone
   final Map<String, ({IOSink sink, String path})> _downloads = {}; // files coming from the PC
   final _fileEvents = StreamController<Map<String, dynamic>>.broadcast();
@@ -326,6 +327,8 @@ class BotConnection extends ChangeNotifier {
           Clipboard.setData(ClipboardData(text: t));
           _events.add(BotEvent('clip_push', t));
         }
+      case 'mic_state': // talking through the laptop: is the PC playing our voice?
+        micState.value = msg;
       case 'chat_reply':
         _events.add(BotEvent('chat_reply', (msg['text'] ?? '').toString()));
       case 'pet_travel':
@@ -551,6 +554,14 @@ class BotConnection extends ChangeNotifier {
     send({'type': 'set_bubble', 'on': on});
   }
 
+  /// Raw audio from the phone's mic (binary frame) -> played on the laptop.
+  bool sendBytes(Uint8List data) {
+    final ch = _channel;
+    if (ch == null) return false;
+    ch.sink.add(data);
+    return true;
+  }
+
   bool send(Map<String, Object?> msg) {
     final ch = _channel;
     if (ch == null) return false;
@@ -572,6 +583,7 @@ class BotConnection extends ChangeNotifier {
     petStats.dispose();
     world.dispose();
     nowPlaying.dispose();
+    micState.dispose();
     for (final d in _downloads.values) {
       d.sink.close();
     }

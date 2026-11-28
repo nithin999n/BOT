@@ -52,6 +52,20 @@ def over(d, kind: str, x0, y0, bw, bh, eyes, er, ss, t, font=None, arg=None) -> 
                       outline=(40, 105, 210, 255), width=int(2 * ss))
             d.ellipse((ex - bw * 0.06, ey - bh * 0.07, ex + bw * 0.06, ey + bh * 0.05), fill=(255, 170, 205, 255))
         return
+    if kind == "mic":  # a little microphone with sound waves (your voice from the phone)
+        mx, my = x0 + bw * 1.02, y0 + bh * 0.55
+        r = bw * 0.09
+        d.line([(mx, my + r), (mx - bw * 0.05, my + bh * 0.42)], fill=(60, 66, 90, 255), width=int(5 * ss))
+        d.ellipse((mx - r, my - r, mx + r, my + r), fill=(190, 198, 215, 255), outline=(90, 98, 120, 255),
+                  width=int(2 * ss))
+        for k in (-0.4, 0.0, 0.4):
+            d.line([(mx - r * 0.7, my + k * r), (mx + r * 0.7, my + k * r)], fill=(120, 128, 150, 255), width=int(1 * ss))
+        for i in range(3):  # sound waves
+            ph = ((t * 2.2) + i / 3) % 1.0
+            rr = r * (1.6 + ph * 2.2)
+            d.arc((mx - rr, my - rr, mx + rr, my + rr), -50, 50, fill=(90, 170, 255, int(230 * (1 - ph))),
+                  width=int(2.2 * ss))
+        return
     if kind == "clipboard":
         if font is not None:
             d.text((x0 + bw * 1.0, y0 + bh * 0.62), "📋", font=font, anchor="mm", embedded_color=True)

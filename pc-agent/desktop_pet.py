@@ -196,6 +196,7 @@ class Pet:
         self.out_fn = None            # callback(dict) -> sent to the phone
         self.send_text_fn = None      # callback(text) -> phone clipboard
         self.gemini_key = ""          # optional free Gemini key for "Talk to BOT"
+        self.mic_on = False           # your voice from the phone is playing on the laptop
         self._glass_rect = None       # where the water glass is (window px), to click it
         self._drop = None
         self._walk_speed = 110.0

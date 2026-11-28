@@ -815,6 +815,13 @@ class Fun:
         if self.wpm >= 60 and random.random() < 0.12:
             st["particles"].append(["fire", random.uniform(-0.45, 0.45), random.uniform(0.1, 0.3),
                                     0.0, -0.2, 0.7])
+        # your voice from the phone is coming out of the laptop: BOT holds a little mic
+        if getattr(p, "mic_on", False):
+            from phone_mic import MIC
+            if MIC.talking:
+                fx["props"].append(("mic",))
+                fx["mood"] = fx["mood"] or "happy"
+                fx["quiet"] = True
         # baby BOT
         self._baby_frame(st, now, t)
         # house, coins, water glass, shortcuts, night light, rain/snow, dance party

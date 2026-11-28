@@ -159,6 +159,17 @@ Look in the **^** area next to the clock (drag the icon onto the taskbar to keep
 - **Walk-away lock** (⋮ → *Walk-away lock*, off by default): when your phone leaves the Wi-Fi
   for 1–10 minutes, BOT locks the PC. It never locks while someone is using the keyboard or mouse.
 
+## Talk through the laptop 🎙️ (v1.2)
+
+App → **Control** → **Talk through laptop**. Speak into the phone and your voice comes out of the laptop.
+
+* **Laptop speakers**: hold the big button and talk (walkie-talkie), or switch on *Keep mic on*. BOT holds a little mic while you talk.
+* **Laptop mic**: the phone becomes the laptop's microphone for Google Meet, Zoom, Discord or recording.
+  One-time setup: install the free [VB-CABLE](https://vb-audio.com/Cable/) driver on the PC and restart,
+  then pick **CABLE Output** as the microphone in that app.
+* The screen stays on while the page is open (Android stops the mic when the screen goes off).
+* Keep the phone a little away from the laptop in speaker mode, or it may squeal.
+
 ## Smart mode: click anything & chain steps (free, offline)
 
 BOT reads the words on your screen with Windows' built-in text reader (OCR), so you can click **anything that has a name**:
