@@ -245,7 +245,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ListTile(
             leading: const Icon(Icons.record_voice_over),
             title: const Text('Talk through laptop'),
-            subtitle: const Text('Speak into your phone, your voice comes out of the laptop (or use it as the laptop's mic)'),
+            subtitle: const Text('Speak into your phone, your voice comes out of the laptop (or use it as its mic)'),
             onTap: () {
               Navigator.pop(ctx);
               _open(PhoneMicPage(conn: conn));
