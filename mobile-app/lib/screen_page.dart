@@ -13,7 +13,8 @@ import 'voice.dart';
 
 /// Live view of the PC's main monitor. Tap = click (BOT's bubble glides there first),
 /// double-tap = double-click, long-press = right-click, pinch = zoom,
-/// two fingers sliding together = scroll the PC (where your fingers are).
+/// swipe (like any phone page) = scroll the PC where your finger is; a flick keeps scrolling.
+/// Zoomed in: one finger moves around the picture, two fingers scroll.
 /// The little BOT in the corner: tap = cute reaction, hold = talk to it.
 /// Turn the phone sideways for a full-screen view (keyboard only when you ask for it).
 class ScreenPage extends StatefulWidget {
@@ -53,13 +54,17 @@ class _ScreenPageState extends State<ScreenPage> {
   Timer? _holdTimer;
   bool _fingerDown = false, _holdFired = false;
   final _rnd = math.Random();
-  // two-finger scroll
+  // swipe / two-finger scroll
   final _imgKey = GlobalKey();
-  Matrix4? _twoStart; // the view when the second finger landed (kept still while scrolling)
-  String _twoMode = ''; // '' = not sure yet, 'scroll', 'zoom'
-  String _twoAxis = ''; // 'v' or 'h' once scrolling
-  Offset _twoMove = Offset.zero;
+  String _gesture = ''; // 'one' / 'two' fingers, 'rest' = the finger left over after a two-finger gesture
+  Matrix4? _viewAtStart; // kept still while scrolling
+  String _mode = ''; // '' = not sure yet, 'scroll', 'zoom', 'pan' (zoomed in: look around)
+  String _axis = ''; // 'v' or 'h' once scrolling
+  Offset _moved = Offset.zero;
   double _scrollX = 0, _scrollY = 0;
+  Map<String, double>? _lastUV;
+  Timer? _flingTimer;
+  DateTime _twoEnded = DateTime(2000);
 
   BotConnection get conn => widget.conn;
   Voice get voice => widget.voice;
@@ -101,6 +106,7 @@ class _ScreenPageState extends State<ScreenPage> {
     _captionTimer?.cancel();
     _flashTimer?.cancel();
     _holdTimer?.cancel();
+    _flingTimer?.cancel();
     voice.removeListener(_refresh);
     conn.removeListener(_refresh);
     conn.stopScreen();
@@ -154,69 +160,101 @@ class _ScreenPageState extends State<ScreenPage> {
     conn.send({'type': 'tap', 'u': u, 'v': v, 'button': button});
   }
 
-  // Two fingers: spread / pinch = zoom the picture, slide together = scroll the PC.
-  void _beginTwo() {
-    _twoStart = _zoom.value.clone();
-    _twoMode = '';
-    _twoAxis = '';
-    _twoMove = Offset.zero;
-    _scrollX = _scrollY = 0;
-  }
+  // Scrolling the PC from the screen view.
+  // One finger swipe = scroll (like a phone page), a flick keeps going. Two fingers: slide = scroll, spread = zoom.
+  bool get _zoomedIn => _zoom.value.getMaxScaleOnAxis() > 1.02;
 
-  void _endTwo() {
-    _twoStart = null;
-    _twoMode = '';
+  void _resetScroll() {
+    _mode = '';
+    _axis = '';
+    _moved = Offset.zero;
+    _scrollX = _scrollY = 0;
+    _viewAtStart = _zoom.value.clone();
   }
 
   void _onZoomStart(ScaleStartDetails d) {
+    _flingTimer?.cancel();
+    _resetScroll();
     if (d.pointerCount >= 2) {
-      _beginTwo();
+      _gesture = 'two';
     } else {
-      _endTwo();
+      // the finger still down right after a two-finger scroll shouldn't scroll on its own
+      _gesture = DateTime.now().difference(_twoEnded) < const Duration(milliseconds: 400) ? 'rest' : 'one';
     }
   }
 
   void _onZoomUpdate(ScaleUpdateDetails d) {
-    if (d.pointerCount < 2) {
-      _endTwo();
-      return;
+    if (d.pointerCount >= 2 && _gesture != 'two') {
+      _gesture = 'two'; // a second finger joined
+      _resetScroll();
     }
-    if (_twoStart == null) _beginTwo();
-    if (_twoMode.isEmpty) {
-      _twoMove += d.focalPointDelta;
-      if ((d.scale - 1).abs() > 0.12) {
-        _twoMode = 'zoom';
-      } else if (_twoMove.distance > 16) {
-        _twoMode = 'scroll';
-        _twoAxis = _twoMove.dx.abs() > _twoMove.dy.abs() * 2 ? 'h' : 'v';
+    if (_gesture == 'rest' || (_gesture == 'two' && d.pointerCount < 2)) return;
+    if (_mode.isEmpty) {
+      _moved += d.focalPointDelta;
+      if (_gesture == 'two' && (d.scale - 1).abs() > 0.12) {
+        _mode = 'zoom';
+      } else if (_gesture == 'one' && _zoomedIn) {
+        _mode = 'pan'; // zoomed in: one finger moves around the picture
+      } else if (_moved.distance > (_gesture == 'one' ? 10 : 16)) {
+        _mode = 'scroll';
+        _axis = _moved.dx.abs() > _moved.dy.abs() * 2 ? 'h' : 'v';
         HapticFeedback.selectionClick();
       }
     }
-    if (_twoMode != 'scroll') return;
-    _zoom.value = _twoStart!.clone(); // keep the picture still while scrolling
+    if (_mode != 'scroll') return;
+    final keep = _viewAtStart;
+    if (keep != null) _zoom.value = keep.clone(); // keep the picture still while scrolling
+    _scrollBy(d.focalPointDelta, d.focalPoint);
+  }
+
+  void _onZoomEnd(ScaleEndDetails d) {
+    final wasScroll = _mode == 'scroll';
+    final axis = _axis;
+    if (_gesture == 'two') _twoEnded = DateTime.now();
+    _gesture = '';
+    _mode = '';
+    if (!wasScroll) return;
+    // a flick: keep scrolling and slow down, like a phone page
+    final v = d.velocity.pixelsPerSecond;
+    var speed = axis == 'v' ? v.dy : v.dx;
+    if (speed.abs() < 300) return;
+    _axis = axis;
+    _flingTimer?.cancel();
+    _flingTimer = Timer.periodic(const Duration(milliseconds: 30), (t) {
+      speed *= 0.88;
+      if (speed.abs() < 120 || !mounted) {
+        t.cancel();
+        return;
+      }
+      _scrollBy(axis == 'v' ? Offset(0, speed * 0.03) : Offset(speed * 0.03, 0), null);
+    });
+  }
+
+  void _scrollBy(Offset delta, Offset? focal) {
     var notches = 0, hnotches = 0;
-    if (_twoAxis == 'v') {
-      _scrollY += d.focalPointDelta.dy;
-      notches = (_scrollY / 22).truncate(); // fingers down = page goes down (like the phone)
+    if (_axis == 'v') {
+      _scrollY += delta.dy;
+      notches = (_scrollY / 22).truncate(); // finger down = page comes down (like the phone)
       _scrollY -= notches * 22;
     } else {
-      _scrollX += d.focalPointDelta.dx;
+      _scrollX += delta.dx;
       final n = (_scrollX / 30).truncate();
       _scrollX -= n * 30;
-      hnotches = -n; // fingers left = see what's on the right
+      hnotches = -n; // finger left = see what's on the right
     }
+    if (focal != null) _lastUV = _uvAt(focal);
     if (notches == 0 && hnotches == 0) return;
-    final msg = <String, Object?>{'type': 'scroll', 'notches': notches, 'hnotches': hnotches};
+    conn.send({'type': 'scroll', 'notches': notches, 'hnotches': hnotches, ...?_lastUV});
+  }
+
+  /// Where on the PC screen a finger is (0..1), so the PC scrolls the thing under it.
+  Map<String, double>? _uvAt(Offset global) {
     final box = _imgKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null && box.hasSize) {
-      final local = box.globalToLocal(d.focalPoint);
-      final u = local.dx / box.size.width, v = local.dy / box.size.height;
-      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-        msg['u'] = u;
-        msg['v'] = v;
-      }
-    }
-    conn.send(msg);
+    if (box == null || !box.hasSize) return null;
+    final local = box.globalToLocal(global);
+    final u = local.dx / box.size.width, v = local.dy / box.size.height;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+    return {'u': u, 'v': v};
   }
 
   // Mini BOT: tap = reaction, hold = talk.
@@ -283,7 +321,7 @@ class _ScreenPageState extends State<ScreenPage> {
           maxScale: 5,
           onInteractionStart: _onZoomStart,
           onInteractionUpdate: _onZoomUpdate,
-          onInteractionEnd: (_) => _endTwo(),
+          onInteractionEnd: _onZoomEnd,
           child: Center(
             child: AspectRatio(
               aspectRatio: aspect,
@@ -434,7 +472,7 @@ class _ScreenPageState extends State<ScreenPage> {
           ),
           const Padding(
             padding: EdgeInsets.all(6),
-            child: Text('Tap = click · long-press = right-click · 2 fingers = scroll · pinch = zoom · turn sideways for full screen',
+            child: Text('Swipe = scroll · tap = click · long-press = right-click · pinch = zoom · turn sideways for full screen',
                 textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)),
           ),
           KeyBar(conn: conn),
