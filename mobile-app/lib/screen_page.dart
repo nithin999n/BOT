@@ -12,7 +12,8 @@ import 'style.dart';
 import 'voice.dart';
 
 /// Live view of the PC's main monitor. Tap = click (BOT's bubble glides there first),
-/// double-tap = double-click, long-press = right-click, pinch = zoom.
+/// double-tap = double-click, long-press = right-click, pinch = zoom,
+/// two fingers sliding together = scroll the PC (where your fingers are).
 /// The little BOT in the corner: tap = cute reaction, hold = talk to it.
 /// Turn the phone sideways for a full-screen view (keyboard only when you ask for it).
 class ScreenPage extends StatefulWidget {
@@ -52,6 +53,13 @@ class _ScreenPageState extends State<ScreenPage> {
   Timer? _holdTimer;
   bool _fingerDown = false, _holdFired = false;
   final _rnd = math.Random();
+  // two-finger scroll
+  final _imgKey = GlobalKey();
+  Matrix4? _twoStart; // the view when the second finger landed (kept still while scrolling)
+  String _twoMode = ''; // '' = not sure yet, 'scroll', 'zoom'
+  String _twoAxis = ''; // 'v' or 'h' once scrolling
+  Offset _twoMove = Offset.zero;
+  double _scrollX = 0, _scrollY = 0;
 
   BotConnection get conn => widget.conn;
   Voice get voice => widget.voice;
@@ -146,6 +154,71 @@ class _ScreenPageState extends State<ScreenPage> {
     conn.send({'type': 'tap', 'u': u, 'v': v, 'button': button});
   }
 
+  // Two fingers: spread / pinch = zoom the picture, slide together = scroll the PC.
+  void _beginTwo() {
+    _twoStart = _zoom.value.clone();
+    _twoMode = '';
+    _twoAxis = '';
+    _twoMove = Offset.zero;
+    _scrollX = _scrollY = 0;
+  }
+
+  void _endTwo() {
+    _twoStart = null;
+    _twoMode = '';
+  }
+
+  void _onZoomStart(ScaleStartDetails d) {
+    if (d.pointerCount >= 2) {
+      _beginTwo();
+    } else {
+      _endTwo();
+    }
+  }
+
+  void _onZoomUpdate(ScaleUpdateDetails d) {
+    if (d.pointerCount < 2) {
+      _endTwo();
+      return;
+    }
+    if (_twoStart == null) _beginTwo();
+    if (_twoMode.isEmpty) {
+      _twoMove += d.focalPointDelta;
+      if ((d.scale - 1).abs() > 0.12) {
+        _twoMode = 'zoom';
+      } else if (_twoMove.distance > 16) {
+        _twoMode = 'scroll';
+        _twoAxis = _twoMove.dx.abs() > _twoMove.dy.abs() * 2 ? 'h' : 'v';
+        HapticFeedback.selectionClick();
+      }
+    }
+    if (_twoMode != 'scroll') return;
+    _zoom.value = _twoStart!.clone(); // keep the picture still while scrolling
+    var notches = 0, hnotches = 0;
+    if (_twoAxis == 'v') {
+      _scrollY += d.focalPointDelta.dy;
+      notches = (_scrollY / 22).truncate(); // fingers down = page goes down (like the phone)
+      _scrollY -= notches * 22;
+    } else {
+      _scrollX += d.focalPointDelta.dx;
+      final n = (_scrollX / 30).truncate();
+      _scrollX -= n * 30;
+      hnotches = -n; // fingers left = see what's on the right
+    }
+    if (notches == 0 && hnotches == 0) return;
+    final msg = <String, Object?>{'type': 'scroll', 'notches': notches, 'hnotches': hnotches};
+    final box = _imgKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      final local = box.globalToLocal(d.focalPoint);
+      final u = local.dx / box.size.width, v = local.dy / box.size.height;
+      if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+        msg['u'] = u;
+        msg['v'] = v;
+      }
+    }
+    conn.send(msg);
+  }
+
   // Mini BOT: tap = reaction, hold = talk.
   void _faceDown(PointerDownEvent _) {
     _fingerDown = true;
@@ -208,12 +281,16 @@ class _ScreenPageState extends State<ScreenPage> {
         return InteractiveViewer(
           transformationController: _zoom,
           maxScale: 5,
+          onInteractionStart: _onZoomStart,
+          onInteractionUpdate: _onZoomUpdate,
+          onInteractionEnd: (_) => _endTwo(),
           child: Center(
             child: AspectRatio(
               aspectRatio: aspect,
               child: LayoutBuilder(builder: (context, box) {
                 final size = box.biggest;
                 return GestureDetector(
+                  key: _imgKey,
                   onTapUp: (d) => _tap(d.localPosition, size, 'left'),
                   onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
                   onDoubleTap: () {
@@ -357,7 +434,7 @@ class _ScreenPageState extends State<ScreenPage> {
           ),
           const Padding(
             padding: EdgeInsets.all(6),
-            child: Text('Tap = click · long-press = right-click · pinch = zoom · turn sideways for full screen',
+            child: Text('Tap = click · long-press = right-click · 2 fingers = scroll · pinch = zoom · turn sideways for full screen',
                 textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 12)),
           ),
           KeyBar(conn: conn),

@@ -1,7 +1,7 @@
 name: bot_app
 description: BOT - control your PC with your voice.
 publish_to: "none"
-version: 1.2.1+17
+version: 1.2.2+18
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

@@ -1025,7 +1025,17 @@ async def dispatch(sess: Session, msg: dict) -> None:
         win_input.button(name, down)
         (sess.buttons_down.add if down else sess.buttons_down.discard)(name)
     elif kind == "scroll":
-        win_input.scroll(int(_num(msg.get("notches"), 0, -30, 30)))
+        # two fingers on the screen view send where they are: scroll the thing under them
+        u, v = _num(msg.get("u"), -1, -1, 2), _num(msg.get("v"), -1, -1, 2)
+        if 0 <= u <= 1 and 0 <= v <= 1:
+            left, top, w, h = sess.geom
+            win_input.move_to(left + u * (w - 1), top + v * (h - 1))
+        notches = int(_num(msg.get("notches"), 0, -30, 30))
+        if notches:
+            win_input.scroll(notches)
+        hnotches = int(_num(msg.get("hnotches"), 0, -30, 30))
+        if hnotches:
+            win_input.hscroll(hnotches)
     elif kind == "type_text":
         text = str(msg.get("text", ""))[:2000]
         if text:
