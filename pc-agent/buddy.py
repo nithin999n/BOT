@@ -17,7 +17,7 @@ import queue
 import random
 import time
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 import pet_dragdrop
 import pet_sprites as sp
@@ -29,12 +29,16 @@ from overlay import (BUBBLE, PM_REMOVE, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED, WS_
 
 log = logging.getLogger("bot")
 
-ORANGE = (217, 119, 87)
+ORANGE = (90, 232, 255)  # accent (cyan visor glow)
+WHITE, SHADE = (238, 242, 250, 255), (176, 186, 210, 255)
+VISOR, GLOW = (14, 16, 28, 255), (96, 232, 255, 255)
+RED, RED_D = (255, 70, 96, 255), (196, 36, 62, 255)
+BOOT, OUTLINE = (54, 60, 84, 255), (22, 24, 38, 255)
 INK = (24, 20, 20)
 GW, GH = 56, 48          # canvas in pixel-art cells
 FEET_ROW = 40            # the buddy's feet stand on this row
-BODY_W, BODY_H = 14, 9   # the critter (with arms and legs)
-OX, OY = GW // 2 - BODY_W // 2, FEET_ROW - BODY_H   # top-left cell of the critter
+BODY_W, BODY_H = 15, 14  # the robot (antenna to boots)
+OX, OY = GW // 2 - BODY_W // 2, FEET_ROW - BODY_H   # top-left cell of the robot
 
 
 # ---- pixel art -------------------------------------------------------------------------------------
@@ -52,110 +56,198 @@ def _glyph(d, x, y, kind, col):
                 d.point((x + i, y + j), fill=col)
 
 
-def draw_critter(d, ox, oy, pose: dict) -> None:
-    """The critter, in cells. pose: eyes, look, arms, legs, stretch."""
-    col = ORANGE + (255,)
-    top = -1 if pose.get("stretch") else 0
-    _box(d, ox + 2, oy + top, ox + 11, oy + 6, col)  # body
-    arms = pose.get("arms", "mid")
-    left, right = {"mid": (3, 3), "up": (1, 1), "down": (5, 5), "type1": (4, 3), "type2": (3, 4),
-                   "pat_l": (5, 3), "pat_r": (3, 5), "hold": (4, 4)}.get(arms, (3, 3))
-    _box(d, ox, oy + left, ox + 1, oy + left + 1, col)
-    _box(d, ox + 12, oy + right, ox + 13, oy + right + 1, col)
-    legs = pose.get("legs", "stand")
-    for i, lx in enumerate((3, 5, 8, 10)):
-        if legs == "tuck":
-            h = 0
-        elif legs == "walk1":
-            h = 1 if i % 2 == 0 else 0
-        elif legs == "walk2":
-            h = 0 if i % 2 == 0 else 1
-        else:
-            h = 1
-        _box(d, ox + lx, oy + 7, ox + lx, oy + 7 + h, col)
-    eyes = pose.get("eyes", "open")
-    lk = pose.get("look", 0)
-    for ex in (4, 9):
-        x = ox + ex + lk
-        if eyes == "blink":
-            _box(d, x, oy + 3, x, oy + 3, INK + (255,))
+def _outline(img: Image.Image) -> Image.Image:
+    """A crisp 1-cell dark outline around everything (pixel-art style), so it pops on any window."""
+    a = img.getchannel("A").point(lambda v: 255 if v > 40 else 0)
+    ring = ImageChops.lighter(ImageChops.lighter(ImageChops.offset(a, 1, 0), ImageChops.offset(a, -1, 0)),
+                              ImageChops.lighter(ImageChops.offset(a, 0, 1), ImageChops.offset(a, 0, -1)))
+    out = Image.new("RGBA", img.size, OUTLINE)
+    out.putalpha(ring)
+    out.alpha_composite(img)
+    return out
+
+
+def draw_bot(d, ox, oy, pose: dict, t: float) -> None:
+    """The little robot, in cells. pose: eyes, look, arms, legs, stretch, shades, wind, jets, glow."""
+    hy = oy - 1 if pose.get("stretch") else oy        # head (stretches up)
+    # antenna with a slowly blinking light
+    d.point((ox + 7, hy), fill=GLOW if int(t * 1.2) % 3 else (255, 110, 200, 255))
+    d.point((ox + 7, hy + 1), fill=SHADE)
+    # head: rounded box with a big visor
+    _box(d, ox + 3, hy + 2, ox + 11, oy + 7, WHITE)
+    _box(d, ox + 2, hy + 3, ox + 12, hy + 6, WHITE)
+    _box(d, ox + 3, oy + 7, ox + 11, oy + 7, SHADE)
+    _box(d, ox + 6, oy + 7, ox + 8, oy + 7, SHADE)
+    visor = (20, 44, 60, 255) if pose.get("glow") else VISOR
+    _box(d, ox + 4, hy + 3, ox + 10, hy + 6, visor)
+    _box(d, ox + 3, hy + 4, ox + 11, hy + 5, visor)
+    # eyes (neon)
+    eyes, lk = pose.get("eyes", "open"), pose.get("look", 0)
+    col = GLOW if eyes != "sleep" else (40, 96, 116, 255)
+    for i, ex in enumerate((4, 9)):
+        x, y = ox + ex + lk, hy
+        if eyes in ("blink", "sleep"):
+            _box(d, x, y + 5, x + 1, y + 5, col)
         elif eyes == "down":
-            _box(d, x, oy + 3, x, oy + 4, INK + (255,))
-        elif eyes == "squint":
-            _box(d, x - 1, oy + 3, x + 1, oy + 3, INK + (255,))
+            _box(d, x, y + 5, x + 1, y + 6, col)
         elif eyes == "wide":
-            _box(d, x, oy + 1, x, oy + 3, INK + (255,))
+            _box(d, x, y + 3, x + 1, y + 5, col)
+        elif eyes == "squint":  # > <
+            a, b = (x, x + 1) if i == 0 else (x + 1, x)
+            d.point((a, y + 3), fill=col)
+            d.point((b, y + 4), fill=col)
+            d.point((a, y + 5), fill=col)
+        elif eyes == "happy":  # ^ ^
+            d.point((x, y + 5), fill=col)
+            d.point((x + 1, y + 4), fill=col)
         else:
-            _box(d, x, oy + 2, x, oy + 3, INK + (255,))
+            _box(d, x, y + 4, x + 1, y + 5, col)
+    # sunglasses (s = 0 above the head .. 1 on the eyes)
+    s = pose.get("shades")
+    if s is not None and s > 0:
+        sy = hy + 4 - round((1 - s) * 7)
+        _box(d, ox + 2, sy, ox + 12, sy, (8, 8, 12, 255))
+        _box(d, ox + 3, sy + 1, ox + 6, sy + 1, (8, 8, 12, 255))
+        _box(d, ox + 8, sy + 1, ox + 11, sy + 1, (8, 8, 12, 255))
+        d.point((ox + 4, sy), fill=(255, 255, 255, 255))
+        d.point((ox + 9, sy), fill=(255, 255, 255, 255))
+    # body + chest light
+    _box(d, ox + 4, oy + 9, ox + 10, oy + 11, WHITE)
+    _box(d, ox + 10, oy + 9, ox + 10, oy + 11, SHADE)
+    _box(d, ox + 4, oy + 11, ox + 10, oy + 11, SHADE)
+    pulse = 0.55 + 0.45 * math.sin(t * 3)
+    d.point((ox + 7, oy + 10), fill=(int(60 + 36 * pulse), int(150 + 82 * pulse), 255, 255))
+    # scarf (flaps in the wind)
+    _box(d, ox + 4, oy + 8, ox + 10, oy + 8, RED)
+    wind = pose.get("wind", 0)
+    if wind:
+        side = -1 if wind > 0 else 1
+        start = ox + (4 if side < 0 else 10)
+        ph = int(t * 12) % 2
+        for i in range(1, 6):
+            dy = 0 if i < 2 else ((i + ph) % 2)
+            d.point((start + side * i, oy + 8 + dy), fill=RED if i % 2 else RED_D)
+    else:
+        _box(d, ox + 9, oy + 9, ox + 9, oy + 10, RED_D)
+    # arms
+    arms = pose.get("arms", "mid")
+    arm = SHADE
+    if arms == "up":
+        for x, y in ((3, 9), (2, 8), (1, 7), (11, 9), (12, 8), (13, 7)):
+            d.point((ox + x, oy + y), fill=arm)
+    elif arms in ("hold", "type1", "type2"):
+        l_up = 1 if arms == "type1" else 0
+        r_up = 1 if arms == "type2" else 0
+        _box(d, ox + 3, oy + 9, ox + 3, oy + 10, arm)
+        _box(d, ox + 11, oy + 9, ox + 11, oy + 10, arm)
+        _box(d, ox + 4, oy + 11 - l_up, ox + 5, oy + 11 - l_up, arm)
+        _box(d, ox + 9, oy + 11 - r_up, ox + 10, oy + 11 - r_up, arm)
+    else:
+        lo = {"pat_l": (1, 0), "pat_r": (0, 1), "down": (1, 1)}.get(arms, (0, 0))
+        _box(d, ox + 3, oy + 9 + lo[0], ox + 3, oy + 10 + lo[0], arm)
+        _box(d, ox + 11, oy + 9 + lo[1], ox + 11, oy + 10 + lo[1], arm)
+    # legs + boots
+    legs = pose.get("legs", "stand")
+    for i, (lx, bx) in enumerate(((5, 4), (9, 9))):
+        up = legs == "tuck" or (legs == "walk1" and i == 0) or (legs == "walk2" and i == 1)
+        if up:
+            _box(d, ox + bx, oy + 12, ox + bx + 1, oy + 12, BOOT)
+        else:
+            d.point((ox + lx, oy + 12), fill=SHADE)
+            _box(d, ox + bx, oy + 13, ox + bx + 1, oy + 13, BOOT)
+    if pose.get("jets"):  # little boot jets
+        base = oy + (13 if legs == "tuck" else 14)
+        for bx in (4, 9):
+            n = 2 + int(t * 24 + bx) % 2
+            for k in range(n):
+                c = (255, 236, 120, 255) if k == 0 else (255, 140, 50, 220)
+                _box(d, ox + bx, base + k, ox + bx + 1 - (k > 0), base + k, c)
 
 
 def draw_laptop(d, ox, oy, lid: int, glow: bool) -> None:
-    """A tiny laptop in front of the critter (we see the back of the lid). lid = 0..3 rows open."""
-    _box(d, ox + 2, oy + 7, ox + 11, oy + 7, (88, 92, 104, 255))       # base
+    """A tiny laptop in front of the robot (we see the back of the lid). lid = 0..3 rows open."""
+    _box(d, ox + 3, oy + 12, ox + 11, oy + 12, (88, 92, 110, 255))      # base
     if lid > 0:
-        _box(d, ox + 3, oy + 7 - lid, ox + 10, oy + 6, (196, 200, 210, 255))  # lid (back)
-        _box(d, ox + 3, oy + 6, ox + 10, oy + 6, (160, 165, 178, 255))
+        _box(d, ox + 4, oy + 12 - lid, ox + 10, oy + 11, (150, 158, 182, 255))  # lid (back)
         if lid >= 3:
-            d.point((ox + 6, oy + 5), fill=(140, 210, 255, 255) if glow else (230, 232, 238, 255))
-            d.point((ox + 7, oy + 5), fill=(140, 210, 255, 255) if glow else (230, 232, 238, 255))
+            d.point((ox + 7, oy + 10), fill=GLOW if glow else (220, 224, 236, 255))  # logo
 
 
 def draw_rocket(d, ox, oy, flame: int, t: float) -> None:
-    """A rocket strapped on the critter's back, flame below."""
-    white, red = (236, 238, 244, 255), (226, 64, 72, 255)
-    rx = ox + 10
-    _box(d, rx + 1, oy - 3, rx + 2, oy - 3, red)                      # nose
-    _box(d, rx, oy - 2, rx + 3, oy - 2, red)
-    _box(d, rx, oy - 1, rx + 3, oy + 7, white)                       # body
-    _box(d, rx + 1, oy + 1, rx + 2, oy + 2, (90, 170, 255, 255))     # window
-    _box(d, rx - 1, oy + 6, rx - 1, oy + 8, red)                      # fins
-    _box(d, rx + 4, oy + 6, rx + 4, oy + 8, red)
+    """A red rocket strapped on the robot's back, flame below."""
+    white, red = (236, 238, 244, 255), (226, 54, 72, 255)
+    rx = ox + 12
+    _box(d, rx + 1, oy + 1, rx + 2, oy + 1, white)                    # nose
+    _box(d, rx, oy + 2, rx + 3, oy + 2, white)
+    _box(d, rx, oy + 3, rx + 3, oy + 11, red)                        # body
+    _box(d, rx + 1, oy + 5, rx + 2, oy + 6, (90, 200, 255, 255))     # window
+    _box(d, rx - 1, oy + 10, rx - 1, oy + 12, (60, 64, 84, 255))      # fins
+    _box(d, rx + 4, oy + 10, rx + 4, oy + 12, (60, 64, 84, 255))
     for i in range(flame):
         flick = 1 if (int(t * 20) + i) % 2 else 0
-        c = (255, 230, 90, 255) if i < flame / 2 else (255, 140, 40, 230)
+        c = (255, 236, 120, 255) if i < flame / 2 else (255, 140, 40, 230)
         w = max(0, 1 - i // 3) + flick
-        _box(d, rx + 1 - (w > 1), oy + 8 + i, rx + 2 + (w > 1), oy + 8 + i, c)
+        _box(d, rx + 1 - (w > 1), oy + 12 + i, rx + 2 + (w > 1), oy + 12 + i, c)
 
 
-def draw_parachute(d, ox, oy, fold: float = 0.0) -> None:
-    """Striped parachute above the critter. fold 0..1 collapses it."""
+def draw_parachute(d, ox, oy, fold: float = 0.0, strings=None) -> None:
+    """Striped parachute above the robot. fold 0..1 collapses it. Strings go on the `strings` layer (behind)."""
     if fold >= 1:
         return
     shrink = int(8 * fold)
     cx = ox + 7
     half = 11 - shrink
-    top = oy - 13 + int(5 * fold)
+    top = oy - 12 + int(6 * fold)
     for i in range(-half, half + 1):
         x = cx + i
         h = 5 - int(round((i / max(1, half)) ** 2 * 4))   # dome
-        col = (232, 70, 80, 255) if ((i + half) // 3) % 2 == 0 else (250, 250, 252, 255)
+        col = (255, 70, 96, 255) if ((i + half) // 3) % 2 == 0 else (250, 250, 252, 255)
         _box(d, x, top + 5 - h, x, top + 5, col)
-    if fold < 0.5:
-        d.line((cx - half, top + 6, ox + 1, oy + 3), fill=(70, 70, 80, 255))
-        d.line((cx + half, top + 6, ox + 12, oy + 3), fill=(70, 70, 80, 255))
-        d.line((cx - half // 2, top + 6, ox + 3, oy + 1), fill=(70, 70, 80, 200))
-        d.line((cx + half // 2, top + 6, ox + 10, oy + 1), fill=(70, 70, 80, 200))
+    if fold < 0.5 and strings is not None:
+        strings.line((cx - half, top + 6, ox + 3, oy + 9), fill=(40, 44, 60, 230))
+        strings.line((cx + half, top + 6, ox + 11, oy + 9), fill=(40, 44, 60, 230))
+
+
+JET_W, JET_H = 38, 14     # fighter jet canvas in cells
+SEAT = (15, 5)            # where the robot's feet go on the jet (cells, facing right)
 
 
 def plane_image(P: int, t: float, left: bool) -> Image.Image:
-    """A little biplane (facing right unless left=True). Its seat is cell (10, 4)."""
-    img = Image.new("RGBA", (24, 11), (0, 0, 0, 0))
+    """A fighter jet with afterburner (facing right unless left=True). The robot rides at SEAT."""
+    img = Image.new("RGBA", (JET_W, JET_H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    white, red, blue = (240, 242, 248, 255), (226, 64, 72, 255), (70, 140, 240, 255)
-    _box(d, 3, 4, 18, 6, white)                 # fuselage
-    _box(d, 4, 6, 17, 6, blue)                  # stripe
-    _box(d, 19, 4, 20, 6, (150, 155, 168, 255))  # nose
-    _box(d, 0, 1, 3, 3, red)                    # tail fin
-    _box(d, 0, 4, 2, 5, red)
-    _box(d, 6, 2, 15, 2, red)                   # top wing
-    _box(d, 6, 8, 15, 8, red)                   # bottom wing
-    for sx in (8, 13):
-        _box(d, sx, 3, sx, 7, (120, 124, 136, 255))
-    blade = int(t * 30) % 2
-    _box(d, 21, 1 + blade, 21, 9 - blade, (110, 114, 126, 200))  # spinning propeller
-    _box(d, 9, 9, 9, 10, (60, 60, 66, 255))     # wheels
-    _box(d, 15, 9, 15, 10, (60, 60, 66, 255))
-    img = img.resize((img.width * P, img.height * P), Image.NEAREST)
+    light, grey, dark = (184, 194, 212, 255), (132, 142, 162, 255), (80, 88, 108, 255)
+    _box(d, 8, 5, 31, 5, light)                     # fuselage
+    _box(d, 8, 6, 33, 6, grey)
+    _box(d, 8, 7, 32, 7, dark)
+    d.point((34, 6), fill=light)                    # pointy nose
+    _box(d, 14, 6, 18, 6, GLOW)                     # cyan stripe
+    _box(d, 6, 5, 7, 7, (58, 62, 76, 255))          # engine nozzle
+    for row, (a, b) in enumerate(((8, 9), (8, 10), (9, 11), (9, 12)), start=1):  # tail fin
+        _box(d, a, row, b, row, grey)
+        d.point((b, row), fill=light)
+    _box(d, 25, 4, 29, 4, (255, 190, 70, 255))      # gold canopy
+    _box(d, 26, 3, 28, 3, (255, 190, 70, 255))
+    d.point((27, 3), fill=(255, 255, 255, 255))
+    _box(d, 20, 7, 23, 7, (44, 48, 60, 255))        # air intake
+    _box(d, 13, 8, 24, 8, grey)                     # swept wing
+    _box(d, 12, 9, 19, 9, dark)
+    _box(d, 11, 10, 15, 10, dark)
+    _box(d, 7, 8, 11, 8, grey)                      # tail wing
+    _box(d, 6, 9, 8, 9, dark)
+    _box(d, 15, 11, 21, 11, (236, 238, 244, 255))   # missile
+    d.point((22, 11), fill=RED)
+    d.point((15, 12), fill=(120, 124, 136, 255))
+    n = 3 + int(t * 30) % 3                         # afterburner
+    for k in range(n):
+        x = 5 - k
+        c = (255, 250, 200, 255) if k == 0 else ((255, 200, 80, 240) if k < 3 else (255, 110, 40, 200))
+        _box(d, x, 6, x, 6, c)
+        if k < n - 1:
+            d.point((x, 5), fill=c)
+            d.point((x, 7), fill=c)
+    img = _outline(img)
+    img = img.resize((JET_W * P, JET_H * P), Image.NEAREST)
     return img.transpose(Image.FLIP_LEFT_RIGHT) if left else img
 
 
@@ -196,12 +288,16 @@ class Buddy(Pet):
         self._next_check = 0.0
         self._endpoint = None
         self._vol_until = 0.0
+        self.land_t = 0.0          # when it last landed (dust puff)
+        self._vx_est = 0.0         # horizontal speed (scarf flaps)
+        self._last_fx = 0.0
         self.media = world.Media()  # phone music buttons + "now playing"
 
     # -- sizes -----------------------------------------------------------------------------------------
     def _metrics(self, scale: float) -> None:
         self.scale = scale
         self.P = max(4, round(5 * scale))
+        self.JP = round(self.P * 1.6)  # the fighter jet is drawn bigger
         self.W, self.H = GW * self.P, GH * self.P
         self.FX, self.FY = (GW // 2) * self.P, FEET_ROW * self.P
         self.S = BODY_W * self.P
@@ -220,6 +316,7 @@ class Buddy(Pet):
         self.bounds = (wa.left, wa.top, wa.right, wa.bottom)
         home = self._find_home()
         self.fx, self.fy = home[0], home[1]
+        self._last_fx = self.fx
         self._place()
         user32.LoadCursorW.restype = ctypes.c_void_p
         user32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
@@ -341,7 +438,7 @@ class Buddy(Pet):
             if self.plane is None:
                 self.plane = sp.Sprite(False)
             left, _top, right, _bottom = self.bounds
-            pw = 24 * self.P
+            pw = JET_W * self.JP
             self.ret["px"] = (left - pw) if go_right else right  # plane comes in from the other side
             self.ret["phase"] = "arrive"
 
@@ -389,6 +486,7 @@ class Buddy(Pet):
             if k >= 1:
                 self.mode, self.home_key = "sit", home[4]
                 self.fx, self.fy = hx, hy
+                self.land_t = now
         elif m == "tumble":
             self.vy += 2600 * dt
             self.fx += self.vx * dt
@@ -413,6 +511,9 @@ class Buddy(Pet):
         elif m == "return":
             self._fly_back(now, dt, home)
         self.angle = (self.angle + 180) % 360 - 180
+        if dt > 0:
+            self._vx_est += ((self.fx - self._last_fx) / dt - self._vx_est) * 0.3
+        self._last_fx = self.fx
         self._place()
 
     def _stroll(self, now, dt, home):
@@ -487,11 +588,11 @@ class Buddy(Pet):
                 if el > 0.45:
                     self._landed(home)
         elif kind == "plane":
-            pw, P = 24 * self.P, self.P
-            sx, sy = 10 * P, 4 * P  # seat inside the plane image
+            pw, P = JET_W * self.JP, self.JP
+            sx, sy = SEAT[0] * P, SEAT[1] * P  # seat on the jet
             d = r["dir"]
             if ph == "arrive":  # the plane flies in to pick the buddy up
-                r["px"] += d * 1100 * self.scale * dt
+                r["px"] += d * 1600 * self.scale * dt
                 py = self.fy - sy
                 self._show_plane(r["px"], py, now, d)
                 if (d > 0 and r["px"] + sx >= self.fx) or (d < 0 and r["px"] + pw - sx <= self.fx):
@@ -507,7 +608,7 @@ class Buddy(Pet):
                 if k >= 1:
                     r.update(phase="drop", t0=now, px=self.fx - (sx if d > 0 else pw - sx), py=self.fy - sy, vy=0.0)
             elif ph == "drop":  # hop off; the plane flies away
-                r["px"] += d * 1100 * self.scale * dt
+                r["px"] += d * 1600 * self.scale * dt
                 r["py"] -= 120 * self.scale * dt
                 if left - pw < r["px"] < right:
                     self._show_plane(r["px"], r["py"], now, d)
@@ -526,9 +627,10 @@ class Buddy(Pet):
 
     def _show_plane(self, x, y, now, d):
         if self.plane is not None:
-            self.plane.show(plane_image(self.P, now, d < 0), x, y)
+            self.plane.show(plane_image(self.JP, now, d < 0), x, y)
 
     def _landed(self, home):
+        self.land_t = time.perf_counter()
         self.mode, self.home_key = "sit", home[4]
         self.fx, self.fy, self.angle = home[0], home[1], 0.0
         self.off, self.walk_to = 0.0, None
@@ -541,9 +643,9 @@ class Buddy(Pet):
         r = self.ret
         if self.mode == "sit" and r.get("kind") == "plane" and r.get("phase") == "leaving":
             left, _t, right, _b = self.bounds
-            r["px"] += r["dir"] * 1100 * self.scale * dt
+            r["px"] += r["dir"] * 1600 * self.scale * dt
             r["py"] -= 120 * self.scale * dt
-            if left - 24 * self.P < r["px"] < right:
+            if left - JET_W * self.JP < r["px"] < right:
                 self._show_plane(r["px"], r["py"], now, r["dir"])
             else:
                 self._plane_away()
@@ -693,7 +795,8 @@ class Buddy(Pet):
     # -- drawing -----------------------------------------------------------------------------------------
     def _pose(self, st, now) -> dict:
         pose = {"eyes": "open", "look": 0, "arms": "mid", "legs": "stand"}
-        extra = {"laptop": None, "rocket": 0, "parachute": None, "glyph": None, "mic": False}
+        extra = {"laptop": None, "rocket": 0, "parachute": None, "glyph": None, "mic": False, "shades": None,
+                 "wind": 0, "jets": False, "glow": False, "dust": None, "zzz": False}
         if now > self.next_blink:
             self.blink_until, self.next_blink = now + 0.14, now + random.uniform(2.5, 6.0)
         if now < self.blink_until:
@@ -701,31 +804,42 @@ class Buddy(Pet):
         mx, my = win_input.cursor_pos()
         if abs(mx - self.fx) < 500 * self.scale and abs(my - self.fy) < 400 * self.scale:
             pose["look"] = -1 if mx < self.fx - 30 * self.scale else (1 if mx > self.fx + 30 * self.scale else 0)
+        vx = self._vx_est
+        if abs(vx) > 60 * self.scale:
+            extra["wind"] = 1 if vx > 0 else -1
         m = self.mode
         if m == "drag":
             pose.update(eyes="wide", arms="up", legs="tuck")
         elif m == "hop":
             pose.update(arms="up", legs="tuck")
+            extra["jets"] = True
         elif m == "tumble":
             pose.update(eyes="squint", arms="up", legs="tuck")
+            extra["wind"] = extra["wind"] or 1
         elif m == "return":
             r = self.ret
+            ph = r.get("phase")
             pose.update(legs="tuck", eyes="open")
             if r.get("kind") == "rocket":
-                pose["arms"] = "up" if r.get("phase") == "fly" else "hold"
-                extra["rocket"] = {"start": 2 + int(now * 10) % 2, "fly": 5 + int(now * 20) % 2}.get(r.get("phase"), 1)
-                if r.get("phase") == "land":
+                pose["arms"] = "up" if ph == "fly" else "hold"
+                extra["rocket"] = {"start": 2 + int(now * 10) % 2, "fly": 5 + int(now * 20) % 2}.get(ph, 1)
+                extra["shades"] = 1.0 if ph == "fly" else (min(1.0, (now - r["t0"]) / 0.4) if ph == "start" else 1.0)
+                if ph == "land":
                     pose["legs"] = "stand"
+                    extra["dust"] = min(1.0, (now - r["t0"]) / 0.4)
             elif r.get("kind") == "parachute":
-                if r.get("phase") == "start":
+                if ph == "start":
                     pose.update(arms="up", eyes="squint")
+                    extra["jets"] = True
                 else:
-                    pose.update(arms="up", eyes="open")
-                    extra["parachute"] = min(1.0, (now - r["t0"]) / 0.45) if r.get("phase") == "fold" else 0.0
-                    if r.get("phase") == "fold":
+                    pose.update(arms="up", eyes="down" if ph == "drift" else "open")
+                    extra["parachute"] = min(1.0, (now - r["t0"]) / 0.45) if ph == "fold" else 0.0
+                    if ph == "fold":
                         pose["legs"] = "stand"
-            elif r.get("kind") == "plane":
-                pose.update(arms="up" if r.get("phase") == "carry" else "mid")
+            elif r.get("kind") == "plane":  # riding the fighter jet: shades on
+                pose.update(legs="stand", arms="up" if ph == "carry" else "mid")
+                extra["shades"] = 1.0
+                extra["wind"] = r.get("dir", 1)
         elif self.anim_t0:
             a = now - self.anim_t0
             if a < 1.2:  # pat the pockets, look around
@@ -740,17 +854,29 @@ class Buddy(Pet):
                 extra["laptop"] = (int((a - 1.5) / 0.4 * 3) + 1, False)
             elif a < 3.4:  # type type type
                 pose.update(eyes="down" if a % 1.0 > 0.15 else "blink", arms="type1" if int(a * 12) % 2 else "type2")
-                extra["laptop"] = (3, True)
+                extra["laptop"], extra["glow"] = (3, True), True
             elif a < 3.7:  # close it, put it away
                 pose.update(eyes="open", arms="hold")
                 extra["laptop"] = (max(0, 3 - int((a - 3.4) / 0.3 * 3)), False)
-            elif a < 4.2:  # stand up and stretch
-                pose.update(eyes="blink" if a < 3.95 else "open", arms="up", stretch=True)
+            elif a < 4.1:  # stand up and stretch
+                pose.update(eyes="blink", arms="up", stretch=True)
+            elif a < 4.4:  # sunglasses drop down...
+                extra["shades"] = (a - 4.1) / 0.3
+            elif a < 5.7:  # ...looking cool 😎
+                extra["shades"] = 1.0
+                pose["arms"] = "type1" if a < 5.0 else "mid"
+            elif a < 6.0:  # shades flip back up
+                extra["shades"] = 1 - (a - 5.7) / 0.3
             else:
                 self.anim_t0 = 0.0
         elif self.walk_to is not None and time.perf_counter() > self.walk_pause:
             pose["legs"] = "walk1" if int(now * 8) % 2 else "walk2"
             pose["look"] = -1 if self.walk_to < self.off else 1
+        elif m == "sit" and st.get("idle", 0) > 300 and not self.reminder:  # you're away: nap
+            pose.update(eyes="sleep", arms="down")
+            extra["zzz"] = True
+        if m == "sit" and now - self.land_t < 0.4:
+            extra["dust"] = (now - self.land_t) / 0.4
         if self.mic_on:
             from phone_mic import MIC
             extra["mic"] = MIC.talking
@@ -760,25 +886,40 @@ class Buddy(Pet):
         return {**pose, **extra}
 
     def compose(self, p: dict, speech: str = "", options=(), pill: bool = False) -> Image.Image:
+        t = time.perf_counter()
+        under = Image.new("RGBA", (GW, GH), (0, 0, 0, 0))      # shadow, parachute strings, dust (no outline)
+        du = ImageDraw.Draw(under)
         cells = Image.new("RGBA", (GW, GH), (0, 0, 0, 0))
         d = ImageDraw.Draw(cells)
         if p.get("shadow"):
-            _box(d, OX + 3, FEET_ROW, OX + 10, FEET_ROW, (0, 0, 0, 45))  # shadow on the ground
+            _box(du, OX + 3, FEET_ROW, OX + 11, FEET_ROW, (0, 0, 0, 50))
         if p.get("rocket"):
-            draw_rocket(d, OX, OY, p["rocket"], time.perf_counter())
+            draw_rocket(d, OX, OY, p["rocket"], t)
         if p.get("parachute") is not None:
-            draw_parachute(d, OX, OY, p["parachute"])
-        draw_critter(d, OX, OY, p)
+            draw_parachute(d, OX, OY, p["parachute"], du)
+        draw_bot(d, OX, OY, p, t)
         if p.get("laptop"):
             draw_laptop(d, OX, OY, p["laptop"][0], p["laptop"][1])
-            if p["laptop"][1] and random.random() < 0.7:  # key sparkles
-                d.point((OX + random.choice((1, 12)), OY + random.randint(2, 5)), fill=(255, 245, 200, 255))
+            if p["laptop"][1] and random.random() < 0.7:  # code sparkles
+                d.point((OX + random.choice((2, 12)), OY + random.randint(8, 11)), fill=(150, 240, 255, 255))
         if p.get("glyph"):
             _glyph(d, OX + 6, OY - 7, p["glyph"], (255, 214, 102, 255))
+        if p.get("zzz"):
+            k = (t * 0.8) % 1
+            _glyph(d, OX + 12 + int(k * 2), OY - 2 - int(k * 5), "z", (200, 220, 255, int(255 * (1 - k * 0.6))))
         if p.get("mic"):
-            _box(d, OX + 14, OY + 4, OX + 14, OY + 6, (110, 114, 126, 255))
-            _box(d, OX + 14, OY + 2, OX + 15, OY + 3, (40, 40, 46, 255))
-        img = cells.resize((self.W, self.H), Image.NEAREST)
+            _box(d, OX + 13, OY + 8, OX + 13, OY + 10, (110, 114, 126, 255))
+            _box(d, OX + 13, OY + 6, OX + 14, OY + 7, (40, 40, 46, 255))
+        cells = _outline(cells)
+        if p.get("dust") is not None:
+            k = p["dust"]
+            a = int(210 * (1 - k))
+            for side in (-1, 1):
+                x = OX + 7 + side * (6 + round(k * 5))
+                du.point((x, FEET_ROW - 1), fill=(225, 228, 236, a))
+                du.point((x - side, FEET_ROW - 2 - round(k * 2)), fill=(225, 228, 236, a))
+        under.alpha_composite(cells)
+        img = under.resize((self.W, self.H), Image.NEAREST)
         if abs(self.angle) > 0.5:
             img = img.rotate(self.angle, resample=Image.NEAREST, center=(self.FX, self.BODY_CY))
         self._chips = []
@@ -850,7 +991,7 @@ class Buddy(Pet):
                     self._alpha = float(target)
                 moving = self.mode != "sit" or self.anim_t0 or (self.walk_to is not None) or self.dragging
                 sig = (tuple(sorted((k, str(v)) for k, v in p.items())), round(self.angle), speech, options,
-                       int(self._alpha), int(now * 12) if moving else 0)
+                       int(self._alpha), int(now * 12) if moving else int(now * 4))
                 pos = (int(self.x), int(self.y))
                 if sig != last_sig or self._last_img is None:
                     last_sig, last_pos = sig, pos
