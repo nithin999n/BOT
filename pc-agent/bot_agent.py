@@ -335,6 +335,11 @@ async def watch_forever() -> None:
 _travel = {"manual": 0.0}
 
 
+def _now_playing() -> dict:
+    media = getattr(PET, "media", None) or (PET.fun.media if PET.fun else None)
+    return media.now if media else {}
+
+
 async def travel_check() -> None:
     """You left the PC but your phone is connected: BOT follows you to the phone (and comes back)."""
     fun = PET.fun
@@ -977,8 +982,9 @@ async def dispatch(sess: Session, msg: dict) -> None:
             await send(sess.ws, type="chat_reply", text=reply)
             PET.say(reply, 6)
     elif kind == "media":  # music buttons on the phone
-        if PET.fun:
-            await asyncio.to_thread(PET.fun.media.control, str(msg.get("action", "")))
+        media = getattr(PET, "media", None) or (PET.fun.media if PET.fun else None)
+        if media:
+            await asyncio.to_thread(media.control, str(msg.get("action", "")))
     elif kind == "phone_notification":  # a call / message on the phone -> BOT holds up a sign on the PC
         PET.fun_cmd("phone_note", "call" if msg.get("kind") == "call" else "msg",
                     str(msg.get("title", ""))[:60], str(msg.get("text", ""))[:120])
@@ -1124,7 +1130,7 @@ def make_handler(cfg: dict):
                    features=["cursor", "screen", "touchpad", "keys", "bubble", "ai", "keyword",
                              "routines", "files", "clipboard", "style", "health", "alerts", "gamepad", "pet",
                              "world", "travel", "find_phone", "music", "notify", "phone_mic"],
-                   now_playing=(PET.fun.media.now if PET.fun else {}))
+                   now_playing=_now_playing())
         ALERTS.clear()
         sess = Session(ws)
         SESSIONS.add(sess)
@@ -1264,41 +1270,13 @@ async def main() -> int:
         autostart_on=lambda: autostart.LAUNCHER.exists(), set_autostart=tray_set_autostart,
         open_files=lambda: tray_mod.open_folder(str(DOWNLOADS)), quit_bot=tray_quit,
         extras=[
-            ("🍪 Feed BOT a cookie", PET.feed),
-            ("🎮 Games", [("⚽ Fetch", lambda: PET.fun_cmd("game_start", "fetch")),
-                         ("🙈 Hide and seek", lambda: PET.fun_cmd("game_start", "hide")),
-                         ("🍪 Cookie catch", lambda: PET.fun_cmd("game_start", "catch")),
-                         ("🫧 Bubbles", lambda: PET.fun_cmd("game_start", "bubbles")),
-                         ("✊ Rock paper scissors", lambda: PET.fun_cmd("game_start", "rps")),
-                         ("❌ Tic-tac-toe", lambda: PET.fun_cmd("game_start", "ttt")),
-                         ("🏃 Chase", lambda: PET.start_chase(45)),
-                         ("📸 Photo with BOT", lambda: PET.fun_cmd("game_start", "photo"))]),
-            ("💙 BOT", [("💬 Talk to BOT", lambda: PET.fun_cmd("more_cmd", "chat")),
-                       ("📝 To-do list", lambda: PET.fun_cmd("more_cmd", "todo_show")),
-                       ("💧 I drank water", lambda: PET.fun_cmd("more_cmd", "water")),
-                       ("😂 Tell me a joke", lambda: PET.fun_cmd("more_cmd", "joke")),
-                       ("🪩 Dance party", lambda: PET.fun_cmd("more_cmd", "dance")),
-                       ("🌧️ Make it rain", lambda: PET.fun_cmd("more_cmd", "rain")),
-                       ("❄️ Make it snow", lambda: PET.fun_cmd("more_cmd", "snow")),
-                       ("✨ Good thing today", lambda: PET.fun_cmd("more_cmd", "good_thing")),
-                       ("💖 Do you love me?", lambda: PET.fun_cmd("start_love")),
-                       ("🍅 Focus 25 minutes", lambda: PET.start_focus(25)),
-                       ("📊 Daily report", PET.show_report),
-                       ("💕 Say sorry", PET.apologize),
-                       ("🧹 Tidy my desktop", lambda: PET.fun_cmd("tidy_now")),
-                       ("↩️ Undo desktop tidy", lambda: PET.fun_cmd("untidy")),
-                       ("🔑 Gemini key for chat (optional, free)", set_gemini_key)]),
+            ("🍅 Focus 25 minutes", lambda: PET.start_focus(25)),
+            ("💬 Talk to buddy", lambda: PET.fun_cmd("more_cmd", "chat")),
+            ("🔑 Gemini key for chat (optional, free)", set_gemini_key),
             ("📱 Phone", [("📢 Find my phone", from_tray(find_phone)),
-                         (lambda _i: f"✂️ Snip to phone ({snipper.label})", lambda: _threading.Thread(target=snipper.snip, daemon=True).start()),
-                         ("📲 Send BOT to my phone", lambda: PET.fun_cmd("travel", "phone"))]),
+                         (lambda _i: f"✂️ Snip to phone ({snipper.label})", lambda: _threading.Thread(target=snipper.snip, daemon=True).start())]),
         ],
-        toggles=[("🔊 Cute sounds", lambda: PET.life.d["options"].get("sounds", False),
-                  lambda on: PET.fun_cmd("set_option", "sounds", on)),
-                 ("👏 Clap twice to call BOT", lambda: PET.life.d["options"].get("clap", True),
-                  lambda on: PET.fun_cmd("set_option", "clap", on)),
-                 ("😆 Cursor prank", lambda: PET.life.d["options"].get("cursor_prank", False),
-                  lambda on: PET.fun_cmd("set_option", "cursor_prank", on)),
-                 ("📸 Photo when someone unlocks", lambda: PET.life.d["options"].get("intruder_photo", True),
+        toggles=[("📸 Photo when someone unlocks", lambda: PET.life.d["options"].get("intruder_photo", True),
                   lambda on: PET.fun_cmd("set_option", "intruder_photo", on))])
     TRAY.start()
 

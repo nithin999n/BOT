@@ -1705,4 +1705,6 @@ class Pet:
             self._shown = True
 
 
-PET = Pet()
+from buddy import Buddy  # noqa: E402  (the orange pixel buddy replaced the blue BOT)
+
+PET = Buddy()
