@@ -68,100 +68,111 @@ def _outline(img: Image.Image) -> Image.Image:
 
 
 def draw_bot(d, ox, oy, pose: dict, t: float) -> None:
-    """The little robot, in cells. pose: eyes, look, arms, legs, stretch, shades, wind, jets, glow."""
+    """The little ninja, in cells. pose: eyes, look, arms, legs, stretch, shades, wind, glow, slash."""
+    suit, hi, foot = (34, 36, 50, 255), (66, 70, 92, 255), (78, 82, 104, 255)
+    skin, eye = (248, 212, 178, 255), (18, 18, 24, 255)
     hy = oy - 1 if pose.get("stretch") else oy        # head (stretches up)
-    # antenna with a slowly blinking light
-    d.point((ox + 7, hy), fill=GLOW if int(t * 1.2) % 3 else (255, 110, 200, 255))
-    d.point((ox + 7, hy + 1), fill=SHADE)
-    # head: rounded box with a big visor
-    _box(d, ox + 3, hy + 2, ox + 11, oy + 7, WHITE)
-    _box(d, ox + 2, hy + 3, ox + 12, hy + 6, WHITE)
-    _box(d, ox + 3, oy + 7, ox + 11, oy + 7, SHADE)
-    _box(d, ox + 6, oy + 7, ox + 8, oy + 7, SHADE)
-    visor = (20, 44, 60, 255) if pose.get("glow") else VISOR
-    _box(d, ox + 4, hy + 3, ox + 10, hy + 6, visor)
-    _box(d, ox + 3, hy + 4, ox + 11, hy + 5, visor)
-    # eyes (neon)
+    slash = pose.get("slash")
+    # katana on the back (handle over the right shoulder)
+    if slash is None:
+        d.point((ox + 1, hy - 1), fill=(210, 212, 224, 255))  # wrapped handle over the left shoulder
+        d.point((ox + 2, hy), fill=(120, 60, 40, 255))
+        d.point((ox + 2, hy + 1), fill=(210, 212, 224, 255))
+        d.point((ox + 3, hy + 1), fill=(240, 196, 70, 255))   # gold guard
+        d.point((ox + 11, oy + 11), fill=(96, 50, 40, 255))   # sheath tip
+    # head + hood
+    _box(d, ox + 4, hy + 1, ox + 10, hy + 1, suit)
+    _box(d, ox + 3, hy + 2, ox + 11, hy + 6, suit)
+    _box(d, ox + 4, hy + 7, ox + 10, oy + 7, suit)
+    _box(d, ox + 4, hy + 1, ox + 6, hy + 1, hi)                 # shine on the hood
+    d.point((ox + 3, hy + 3), fill=hi)
+    # red headband + fluttering tails (they always move a little; stream out when it flies)
+    _box(d, ox + 3, hy + 2, ox + 11, hy + 2, RED)
+    d.point((ox + 11, hy + 2), fill=RED_D)
+    wind = pose.get("wind", 0)
+    ph = int(t * (14 if wind else 4)) % 2
+    if wind:
+        side = -1 if wind > 0 else 1
+        start = ox + (3 if side < 0 else 11)
+        for k in range(1, 7):  # two ribbons streaming behind, waving
+            wave = (k + ph) % 2 if k > 2 else 0
+            d.point((start + side * k, hy + 2 + wave), fill=RED if k % 2 else RED_D)
+            if k > 1:
+                d.point((start + side * k, hy + 3 + wave + (k > 4)), fill=RED_D if k % 2 else RED)
+    else:
+        for k, (x, y) in enumerate(((12, 2), (13, 3 + ph), (14, 4 + ph), (12, 3), (13, 5))):
+            d.point((ox + x, hy + y), fill=RED if k % 2 == 0 else RED_D)
+    # eye slit + eyes
+    _box(d, ox + 4, hy + 4, ox + 10, hy + 5, skin)
     eyes, lk = pose.get("eyes", "open"), pose.get("look", 0)
-    col = GLOW if eyes != "sleep" else (40, 96, 116, 255)
-    for i, ex in enumerate((4, 9)):
-        x, y = ox + ex + lk, hy
+    col = GLOW if pose.get("glow") else (eye if eyes != "sleep" else (120, 96, 84, 255))
+    for i in (0, 1):
+        x, y = ox + (5 if i == 0 else 9) + lk, hy
+        inner = x + 1 if i == 0 else x - 1           # the next cell toward the nose
+        a0, a1 = min(x, inner), max(x, inner)
         if eyes in ("blink", "sleep"):
-            _box(d, x, y + 5, x + 1, y + 5, col)
+            _box(d, a0, y + 5, a1, y + 5, col)
         elif eyes == "down":
-            _box(d, x, y + 5, x + 1, y + 6, col)
-        elif eyes == "wide":
-            _box(d, x, y + 3, x + 1, y + 5, col)
-        elif eyes == "squint":  # > <
-            a, b = (x, x + 1) if i == 0 else (x + 1, x)
-            d.point((a, y + 3), fill=col)
-            d.point((b, y + 4), fill=col)
-            d.point((a, y + 5), fill=col)
-        elif eyes == "happy":  # ^ ^
             d.point((x, y + 5), fill=col)
-            d.point((x + 1, y + 4), fill=col)
+        elif eyes == "wide":
+            _box(d, a0, y + 4, a1, y + 5, col)
+        elif eyes == "squint":  # \ /
+            d.point((x, y + 4), fill=col)
+            d.point((inner, y + 5), fill=col)
         else:
-            _box(d, x, y + 4, x + 1, y + 5, col)
+            _box(d, x, y + 4, x, y + 5, col)
     # sunglasses (s = 0 above the head .. 1 on the eyes)
     s = pose.get("shades")
     if s is not None and s > 0:
         sy = hy + 4 - round((1 - s) * 7)
-        _box(d, ox + 2, sy, ox + 12, sy, (8, 8, 12, 255))
-        _box(d, ox + 3, sy + 1, ox + 6, sy + 1, (8, 8, 12, 255))
-        _box(d, ox + 8, sy + 1, ox + 11, sy + 1, (8, 8, 12, 255))
+        _box(d, ox + 3, sy, ox + 11, sy, (8, 8, 12, 255))
+        _box(d, ox + 4, sy + 1, ox + 6, sy + 1, (8, 8, 12, 255))
+        _box(d, ox + 8, sy + 1, ox + 10, sy + 1, (8, 8, 12, 255))
         d.point((ox + 4, sy), fill=(255, 255, 255, 255))
-        d.point((ox + 9, sy), fill=(255, 255, 255, 255))
-    # body + chest light
-    _box(d, ox + 4, oy + 9, ox + 10, oy + 11, WHITE)
-    _box(d, ox + 10, oy + 9, ox + 10, oy + 11, SHADE)
-    _box(d, ox + 4, oy + 11, ox + 10, oy + 11, SHADE)
-    pulse = 0.55 + 0.45 * math.sin(t * 3)
-    d.point((ox + 7, oy + 10), fill=(int(60 + 36 * pulse), int(150 + 82 * pulse), 255, 255))
-    # scarf (flaps in the wind)
-    _box(d, ox + 4, oy + 8, ox + 10, oy + 8, RED)
-    wind = pose.get("wind", 0)
-    if wind:
-        side = -1 if wind > 0 else 1
-        start = ox + (4 if side < 0 else 10)
-        ph = int(t * 12) % 2
-        for i in range(1, 6):
-            dy = 0 if i < 2 else ((i + ph) % 2)
-            d.point((start + side * i, oy + 8 + dy), fill=RED if i % 2 else RED_D)
-    else:
-        _box(d, ox + 9, oy + 9, ox + 9, oy + 10, RED_D)
-    # arms
+        d.point((ox + 8, sy), fill=(255, 255, 255, 255))
+    # body + red sash
+    _box(d, ox + 4, oy + 8, ox + 10, oy + 11, suit)
+    _box(d, ox + 4, oy + 8, ox + 4, oy + 11, hi)
+    _box(d, ox + 4, oy + 10, ox + 10, oy + 10, RED)
+    d.point((ox + 6, oy + 11), fill=RED_D)                      # sash knot tail
+    d.point((ox + 8, oy + 9), fill=(120, 126, 150, 255))       # shuriken badge
+    # arms (dark sleeves, grey gloves)
     arms = pose.get("arms", "mid")
-    arm = SHADE
-    if arms == "up":
-        for x, y in ((3, 9), (2, 8), (1, 7), (11, 9), (12, 8), (13, 7)):
-            d.point((ox + x, oy + y), fill=arm)
+    glove = foot
+    if slash is not None:  # katana out: right arm swings, blade + white slash arc
+        _box(d, ox + 3, oy + 8, ox + 3, oy + 9, suit)
+        d.point((ox + 3, oy + 10), fill=glove)
+        ang = math.radians(-120 + 240 * min(1.0, slash))
+        hx, hyy = ox + 11, oy + 8
+        d.point((hx, hyy), fill=glove)
+        for r in range(1, 7):  # the blade
+            d.point((round(hx + r * math.cos(ang)), round(hyy + r * math.sin(ang))), fill=(225, 232, 244, 255))
+    elif arms == "up":
+        for x, y in ((3, 8), (2, 7), (11, 8), (12, 7)):
+            d.point((ox + x, oy + y), fill=suit)
+        d.point((ox + 1, oy + 6), fill=glove)
+        d.point((ox + 13, oy + 6), fill=glove)
     elif arms in ("hold", "type1", "type2"):
         l_up = 1 if arms == "type1" else 0
         r_up = 1 if arms == "type2" else 0
-        _box(d, ox + 3, oy + 9, ox + 3, oy + 10, arm)
-        _box(d, ox + 11, oy + 9, ox + 11, oy + 10, arm)
-        _box(d, ox + 4, oy + 11 - l_up, ox + 5, oy + 11 - l_up, arm)
-        _box(d, ox + 9, oy + 11 - r_up, ox + 10, oy + 11 - r_up, arm)
+        _box(d, ox + 3, oy + 8, ox + 3, oy + 9, suit)
+        _box(d, ox + 11, oy + 8, ox + 11, oy + 9, suit)
+        _box(d, ox + 4, oy + 11 - l_up, ox + 5, oy + 11 - l_up, glove)
+        _box(d, ox + 9, oy + 11 - r_up, ox + 10, oy + 11 - r_up, glove)
     else:
         lo = {"pat_l": (1, 0), "pat_r": (0, 1), "down": (1, 1)}.get(arms, (0, 0))
-        _box(d, ox + 3, oy + 9 + lo[0], ox + 3, oy + 10 + lo[0], arm)
-        _box(d, ox + 11, oy + 9 + lo[1], ox + 11, oy + 10 + lo[1], arm)
-    # legs + boots
+        for x, k in ((3, lo[0]), (11, lo[1])):
+            _box(d, ox + x, oy + 8 + k, ox + x, oy + 9 + k, suit)
+            d.point((ox + x, oy + 10 + k), fill=glove)
+    # legs + tabi boots
     legs = pose.get("legs", "stand")
     for i, (lx, bx) in enumerate(((5, 4), (9, 9))):
         up = legs == "tuck" or (legs == "walk1" and i == 0) or (legs == "walk2" and i == 1)
         if up:
-            _box(d, ox + bx, oy + 12, ox + bx + 1, oy + 12, BOOT)
+            _box(d, ox + bx, oy + 12, ox + bx + 1, oy + 12, foot)
         else:
-            d.point((ox + lx, oy + 12), fill=SHADE)
-            _box(d, ox + bx, oy + 13, ox + bx + 1, oy + 13, BOOT)
-    if pose.get("jets"):  # little boot jets
-        base = oy + (13 if legs == "tuck" else 14)
-        for bx in (4, 9):
-            n = 2 + int(t * 24 + bx) % 2
-            for k in range(n):
-                c = (255, 236, 120, 255) if k == 0 else (255, 140, 50, 220)
-                _box(d, ox + bx, base + k, ox + bx + 1 - (k > 0), base + k, c)
+            d.point((ox + lx, oy + 12), fill=suit)
+            _box(d, ox + bx, oy + 13, ox + bx + 1, oy + 13, foot)
 
 
 def draw_laptop(d, ox, oy, lid: int, glow: bool) -> None:
@@ -413,8 +424,10 @@ class Buddy(Pet):
         self.mode = "hop"
         self.off, self.walk_to = 0.0, None
         dist = math.hypot(self.fx - self.home[0], self.fy - self.home[1]) if self.home else 0
+        hx = self.home[0] if self.home else self.fx
         self.hop = {"t0": time.perf_counter(), "from": (self.fx, self.fy),
-                    "T": min(0.9, 0.3 + dist / 2500), "arc": 50 * self.scale + dist * 0.15}
+                    "T": min(0.9, 0.35 + dist / 2500), "arc": 50 * self.scale + dist * 0.15,
+                    "flip": dist > 120 * self.scale, "dir": 1 if hx >= self.fx else -1}
 
     def _start_tumble(self, vx, vy):
         self.mode = "tumble"
@@ -483,9 +496,11 @@ class Buddy(Pet):
             e = _ease(k)
             self.fx = h["from"][0] + (hx - h["from"][0]) * e
             self.fy = h["from"][1] + (hy - h["from"][1]) * e - h["arc"] * 4 * min(1, k) * (1 - min(1, k))
+            if h.get("flip"):  # ninja flip
+                self.angle = -360 * _ease(min(1.0, k * 1.15)) * h["dir"]
             if k >= 1:
                 self.mode, self.home_key = "sit", home[4]
-                self.fx, self.fy = hx, hy
+                self.fx, self.fy, self.angle = hx, hy, 0.0
                 self.land_t = now
         elif m == "tumble":
             self.vy += 2600 * dt
@@ -796,7 +811,7 @@ class Buddy(Pet):
     def _pose(self, st, now) -> dict:
         pose = {"eyes": "open", "look": 0, "arms": "mid", "legs": "stand"}
         extra = {"laptop": None, "rocket": 0, "parachute": None, "glyph": None, "mic": False, "shades": None,
-                 "wind": 0, "jets": False, "glow": False, "dust": None, "zzz": False}
+                 "wind": 0, "jets": False, "glow": False, "dust": None, "zzz": False, "slash": None}
         if now > self.next_blink:
             self.blink_until, self.next_blink = now + 0.14, now + random.uniform(2.5, 6.0)
         if now < self.blink_until:
@@ -811,8 +826,8 @@ class Buddy(Pet):
         if m == "drag":
             pose.update(eyes="wide", arms="up", legs="tuck")
         elif m == "hop":
-            pose.update(arms="up", legs="tuck")
-            extra["jets"] = True
+            pose.update(arms="up" if not self.hop.get("flip") else "hold", legs="tuck", eyes="squint" if self.hop.get("flip") else "open")
+            extra["wind"] = self.hop.get("dir", 1)
         elif m == "tumble":
             pose.update(eyes="squint", arms="up", legs="tuck")
             extra["wind"] = extra["wind"] or 1
@@ -860,13 +875,15 @@ class Buddy(Pet):
                 extra["laptop"] = (max(0, 3 - int((a - 3.4) / 0.3 * 3)), False)
             elif a < 4.1:  # stand up and stretch
                 pose.update(eyes="blink", arms="up", stretch=True)
-            elif a < 4.4:  # sunglasses drop down...
-                extra["shades"] = (a - 4.1) / 0.3
-            elif a < 5.7:  # ...looking cool 😎
+            elif a < 4.55:  # katana out: SLASH!
+                extra["slash"] = (a - 4.1) / 0.3
+                pose["eyes"] = "squint"
+            elif a < 4.85:  # sunglasses drop down...
+                extra["shades"] = (a - 4.55) / 0.3
+            elif a < 6.0:  # ...looking cool 😎
                 extra["shades"] = 1.0
-                pose["arms"] = "type1" if a < 5.0 else "mid"
-            elif a < 6.0:  # shades flip back up
-                extra["shades"] = 1 - (a - 5.7) / 0.3
+            elif a < 6.3:  # shades flip back up
+                extra["shades"] = 1 - (a - 6.0) / 0.3
             else:
                 self.anim_t0 = 0.0
         elif self.walk_to is not None and time.perf_counter() > self.walk_pause:
@@ -911,13 +928,24 @@ class Buddy(Pet):
             _box(d, OX + 13, OY + 8, OX + 13, OY + 10, (110, 114, 126, 255))
             _box(d, OX + 13, OY + 6, OX + 14, OY + 7, (40, 40, 46, 255))
         cells = _outline(cells)
+        if p.get("slash") is not None:  # the white slash arc (bright, no outline)
+            sl = p["slash"]
+            dc = ImageDraw.Draw(cells)
+            fade = 1 - max(0.0, sl - 1) * 2
+            for k in range(0, 25):
+                a2 = math.radians(-120 + 240 * min(1.0, sl) * k / 24)
+                for rad in (8, 9):
+                    alpha = int(255 * (0.25 + 0.75 * k / 24) * max(0.0, fade))
+                    dc.point((round(OX + 11 + rad * math.cos(a2)), round(OY + 8 + rad * math.sin(a2))),
+                             fill=(255, 255, 255, alpha) if rad == 8 else (170, 230, 255, alpha))
         if p.get("dust") is not None:
-            k = p["dust"]
-            a = int(210 * (1 - k))
+            k = p["dust"]  # ninja smoke puff
+            a = int(200 * (1 - k))
             for side in (-1, 1):
-                x = OX + 7 + side * (6 + round(k * 5))
-                du.point((x, FEET_ROW - 1), fill=(225, 228, 236, a))
-                du.point((x - side, FEET_ROW - 2 - round(k * 2)), fill=(225, 228, 236, a))
+                for j, (dx, dy) in enumerate(((5, 0), (7, -1), (6, -2), (9, -1), (8, -3))):
+                    x = OX + 7 + side * (dx + round(k * (4 + j)))
+                    y = FEET_ROW - 1 + dy - round(k * (1 + j % 3))
+                    du.rectangle((x, y, x + (j % 2), y), fill=(214, 218, 230, a))
         under.alpha_composite(cells)
         img = under.resize((self.W, self.H), Image.NEAREST)
         if abs(self.angle) > 0.5:
