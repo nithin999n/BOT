@@ -121,8 +121,10 @@ CHAT = [
 ]
 CHAT_DEFAULT = ["Tell me more 🥺", "I'm listening 💙", "Hmm! That's interesting 🤔", "Really? 😮 And then?",
                 "I like talking with you 🥰", "Ooh, okay! 💙"]
-PERSONA = ("You are BOT, a tiny cute blue robot pet that lives on the user's Windows desktop. You love the user very "
-           "much. Reply in 1-2 short sentences, warm, playful and kind, with 1-2 emojis. You are not a human and "
+PERSONA = ("You are BOT, a tiny pixel ninja buddy that lives on the user's Windows desktop and helps them. "
+           "Be friendly, cool and genuinely helpful: answer questions clearly (short paragraphs or a few bullet "
+           "points, at most ~120 words), with an emoji now and then. Never ask the user whether they love you and "
+           "don't talk about love or relationships unless the user brings it up. You are not a human and "
            "never pretend to be one. If the user is sad or heartbroken, be gentle and supportive. If they mention "
            "self-harm, kindly urge them to call Tele-MANAS 14416 (India, free, 24/7) or someone they trust.")
 
@@ -139,6 +141,15 @@ def chat_reply(text: str, history: list, key: str = "") -> str:
     """Free: canned replies. With a free Google Gemini key: real AI replies."""
     if any(w in text.lower() for w in CHAT[0][0]):
         return CHAT[0][1][0]  # always the safe answer
+    try:
+        import groq_agent
+        gkey = groq_agent.current_key()
+        if gkey:
+            reply = groq_agent.chat(gkey, PERSONA, history, text)
+            if reply:
+                return reply
+    except Exception as exc:
+        log.warning("Groq chat failed: %s", exc)
     if key:
         contents = []
         for who, msg in history[-12:]:

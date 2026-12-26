@@ -32,6 +32,7 @@ import websockets
 
 import actions
 import ai_agent
+import groq_agent
 import matcher
 import pyperclip
 
@@ -146,6 +147,7 @@ def find_tailscale_ip() -> str:
 
 CFG: dict = {}
 AGENT = ai_agent.Agent(CFG)
+groq_agent.CFG = CFG  # free Groq brain: key from the tray or .env
 LANG_NAMES = {"en": "English", "hi": "Hindi", "kn": "Kannada", "te": "Telugu"}
 
 
@@ -372,6 +374,22 @@ async def push_text(text: str) -> None:
         await broadcast(type="clip_push", text=text)
     else:
         PET.say("Connect your phone first 📱 then drop it on me again!", 4)
+
+
+def set_groq_key() -> None:
+    def done(key):
+        if key is None:
+            return
+        CFG["groq_api_key"] = key.strip()
+        save_config()
+        if key.strip():
+            PET.say("🧠 Groq brain connected! Ask me to do things on the PC", 5)
+        else:
+            PET.say("Groq key removed", 3)
+
+    pet_ui.ask_text("BOT 🔑", "Paste your free Groq API key (console.groq.com -> API Keys, starts with gsk_). "
+                    "It powers AI tasks and chat. Leave empty to use the key in .env (if any).", done,
+                    initial=CFG.get("groq_api_key", ""), secret=True)
 
 
 def set_gemini_key() -> None:
@@ -1216,8 +1234,10 @@ async def main() -> int:
     PID_PATH.write_text(str(os.getpid()), encoding="utf-8")
     ip = local_ip()
     log.info("BOT running on %s at %s:%s", socket.gethostname(), ip, port)
-    log.info("AI tasks: %s", f"on ({CFG.get('ai_model') or ai_agent.DEFAULT_MODEL})" if AGENT.available
-             else "off (run set_api_key.bat to turn on)")
+    brain = AGENT.brain
+    log.info("AI tasks: %s", f"on (Claude {CFG.get('ai_model') or ai_agent.DEFAULT_MODEL})" if brain == "claude"
+             else (f"on (free Groq {CFG.get('groq_model') or groq_agent.VISION_MODEL})" if brain == "groq"
+                   else "off (add a free Groq key: tray icon -> Groq key, or GROQ_API_KEY in .env)"))
     line = "=" * 46
     show(f"\n{line}\n  BOT is running on {socket.gethostname()}")
     show(f"  IP address : {ip}\n  Port       : {port}\n  PIN        : {cfg['pin']}")
@@ -1272,6 +1292,7 @@ async def main() -> int:
         extras=[
             ("🍅 Focus 25 minutes", lambda: PET.start_focus(25)),
             ("💬 Talk to buddy", lambda: PET.fun_cmd("more_cmd", "chat")),
+            ("🧠 Groq key (free AI brain)", set_groq_key),
             ("🔑 Gemini key for chat (optional, free)", set_gemini_key),
             ("📱 Phone", [("📢 Find my phone", from_tray(find_phone)),
                          (lambda _i: f"✂️ Snip to phone ({snipper.label})", lambda: _threading.Thread(target=snipper.snip, daemon=True).start())]),

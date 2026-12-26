@@ -320,7 +320,15 @@ class Agent:
 
     @property
     def available(self) -> bool:
-        return bool(self.cfg.get("anthropic_api_key"))
+        return bool(self.cfg.get("anthropic_api_key")) or bool(self.brain == "groq")
+
+    @property
+    def brain(self) -> str:
+        """'claude' (paid key), 'groq' (free key) or '' (off)."""
+        if self.cfg.get("anthropic_api_key"):
+            return "claude"
+        import groq_agent
+        return "groq" if groq_agent.current_key(self.cfg) else ""
 
     def stop(self) -> None:
         self._stop.set()
@@ -332,6 +340,9 @@ class Agent:
         self.busy, self.owner = True, owner
         self._stop.clear()
         try:
+            if self.brain == "groq":
+                import groq_agent
+                return groq_agent.run_task(self.cfg, self._stop, task, lang_name, progress, confirm)
             return self._run(task, lang_name, progress, confirm)
         except Stopped as exc:
             BUBBLE.pop("Stopped", ok=False, hold=1.5)

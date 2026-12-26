@@ -30,3 +30,6 @@ Thumbs.db
 .vscode/
 pc-agent/config.*.json
 pc-agent/config.json.tmp
+
+# secrets (API keys)
+.env

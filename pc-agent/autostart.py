@@ -55,11 +55,11 @@ def setup() -> None:
 def set_key() -> None:
     """Save your Anthropic API key so BOT can do free-form tasks with Claude."""
     import getpass
-    key = getpass.getpass("Paste your Anthropic API key (it won't be shown) and press Enter: ").strip()
-    if not key.startswith("sk-ant-"):
-        sys.exit("That doesn't look like an Anthropic API key (it should start with sk-ant-).")
+    key = getpass.getpass("Paste your free Groq key (gsk_...) or an Anthropic key (sk-ant-...), then Enter: ").strip()
+    if not key.startswith(("sk-ant-", "gsk_")):
+        sys.exit("That doesn't look like a Groq key (gsk_...) or an Anthropic key (sk-ant-...).")
     cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8")) if CONFIG_PATH.exists() else {}
-    cfg["anthropic_api_key"] = key
+    cfg["groq_api_key" if key.startswith("gsk_") else "anthropic_api_key"] = key
     tmp = CONFIG_PATH.with_name("config.json.tmp")
     tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, CONFIG_PATH)
