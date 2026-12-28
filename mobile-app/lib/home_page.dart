@@ -13,6 +13,7 @@ import 'dashboard_page.dart';
 import 'face.dart';
 import 'find_phone.dart';
 import 'gamepad_page.dart';
+import 'listen_page.dart';
 import 'phone_mic_page.dart';
 import 'routines_page.dart';
 import 'safety_word.dart';
@@ -240,6 +241,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onTap: () {
               Navigator.pop(ctx);
               _open(AirMousePage(conn: conn));
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.hearing),
+            title: const Text('Listen to laptop'),
+            subtitle: const Text('Hear the laptop mic live: at home, away, even with the lid closed'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _open(ListenPage(conn: conn));
             },
           ),
           ListTile(

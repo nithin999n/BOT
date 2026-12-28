@@ -42,6 +42,7 @@ import router
 import routines
 import pet_more
 from phone_mic import MIC, has_cable
+from laptop_listen import LISTEN, default_mic
 import pet_ui
 import pet_world
 import reminders
@@ -980,6 +981,21 @@ async def dispatch(sess: Session, msg: dict) -> None:
                    cable=await asyncio.to_thread(has_cable))
         if ok:
             PET.mic_on = True
+    elif kind == "listen_start":  # hear the laptop's mic on the phone (also with the lid closed)
+        LISTEN.auto = msg.get("auto", True) is not False
+        ok, message = await LISTEN.start(sess, msg.get("gain", 1.0), bool(msg.get("keep_lid", True)))
+        await send(sess.ws, type="listen_state", on=ok, message=message, keep_lid=LISTEN.keep_lid if ok else False,
+                   mic=await asyncio.to_thread(default_mic))
+    elif kind == "listen_stop":
+        await LISTEN.stop(sess)
+        await send(sess.ws, type="listen_state", on=False, message="Stopped listening")
+    elif kind == "listen_gain":
+        LISTEN.set_gain(msg.get("value", 1.0))
+        if "auto" in msg:
+            LISTEN.auto = msg.get("auto") is not False
+    elif kind == "listen_lid":
+        if LISTEN.owner is sess:
+            await asyncio.to_thread(LISTEN._set_lid, bool(msg.get("on", True)))
     elif kind == "mic_stop":
         MIC.stop(sess)
         PET.mic_on = MIC.on
@@ -1147,7 +1163,7 @@ def make_handler(cfg: dict):
                    away_alerts=list(ALERTS),
                    features=["cursor", "screen", "touchpad", "keys", "bubble", "ai", "keyword",
                              "routines", "files", "clipboard", "style", "health", "alerts", "gamepad", "pet",
-                             "world", "travel", "find_phone", "music", "notify", "phone_mic"],
+                             "world", "travel", "find_phone", "music", "notify", "phone_mic", "listen"],
                    now_playing=_now_playing())
         ALERTS.clear()
         sess = Session(ws)
@@ -1175,6 +1191,7 @@ def make_handler(cfg: dict):
             SESSIONS.discard(sess)
             MIC.stop(sess)
             PET.mic_on = MIC.on
+            await LISTEN.stop(sess)
             sess.close()
             log.info("Phone disconnected (%s)", ip)
 
@@ -1221,6 +1238,8 @@ async def main() -> int:
     PET.send_text_fn = lambda text: asyncio.run_coroutine_threadsafe(push_text(text), loop)
     PET.gemini_key = CFG.get("gemini_key", "")
     PET.start()
+    LISTEN.cfg, LISTEN.save_cfg = CFG, save_config
+    await asyncio.to_thread(LISTEN.restore_lid)  # BOT stopped while someone was listening: put the lid back
     snipper = pet_world.SnipHotkey(
         on_image=lambda path: (PET.say("Snip! ✂️ Sending it to your phone 📲", 3),
                                asyncio.run_coroutine_threadsafe(send_file_to_phone(path), loop)),
@@ -1304,6 +1323,7 @@ async def main() -> int:
     try:
         await stop_bot
     finally:
+        await LISTEN.stop()
         TRAY.stop()
         for job in jobs:
             job.cancel()

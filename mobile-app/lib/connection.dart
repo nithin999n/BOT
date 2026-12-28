@@ -62,6 +62,11 @@ class BotConnection extends ChangeNotifier {
   final world = ValueNotifier<Map<String, dynamic>?>(null); // love meter, badges, diary, moods, moments...
   final nowPlaying = ValueNotifier<Map<String, dynamic>?>(null); // music playing on the PC
   final micState = ValueNotifier<Map<String, dynamic>?>(null); // phone mic -> laptop status
+  final listenState = ValueNotifier<Map<String, dynamic>?>(null); // laptop mic -> phone status
+  final _audio = StreamController<Uint8List>.broadcast();
+
+  /// Live sound from the laptop's microphone (PCM16, 16 kHz, mono).
+  Stream<Uint8List> get audio => _audio.stream;
   bool botOnPhone = false; // the desktop BOT followed you to the phone
   final Map<String, ({IOSink sink, String path})> _downloads = {}; // files coming from the PC
   final _fileEvents = StreamController<Map<String, dynamic>>.broadcast();
@@ -243,6 +248,11 @@ class BotConnection extends ChangeNotifier {
     if (raw is! String) {
       // binary message = one JPEG frame of the PC screen
       final bytes = raw is Uint8List ? raw : Uint8List.fromList((raw as List).cast<int>());
+      if (bytes.length > 2 && bytes[0] == 0x41 && bytes[1] == 0x55) {
+        // "AU" + PCM16 = sound from the laptop's mic
+        _audio.add(Uint8List.sublistView(bytes, 2));
+        return;
+      }
       _frames.add(bytes);
       return;
     }
@@ -329,6 +339,8 @@ class BotConnection extends ChangeNotifier {
         }
       case 'mic_state': // talking through the laptop: is the PC playing our voice?
         micState.value = msg;
+      case 'listen_state': // listening to the laptop: is its mic streaming to us?
+        listenState.value = msg;
       case 'chat_reply':
         _events.add(BotEvent('chat_reply', (msg['text'] ?? '').toString()));
       case 'pet_travel':
@@ -584,6 +596,8 @@ class BotConnection extends ChangeNotifier {
     world.dispose();
     nowPlaying.dispose();
     micState.dispose();
+    listenState.dispose();
+    _audio.close();
     for (final d in _downloads.values) {
       d.sink.close();
     }

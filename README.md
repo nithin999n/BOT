@@ -159,6 +159,16 @@ Look in the **^** area next to the clock (drag the icon onto the taskbar to keep
 - **Walk-away lock** (⋮ → *Walk-away lock*, off by default): when your phone leaves the Wi-Fi
   for 1–10 minutes, BOT locks the PC. It never locks while someone is using the keyboard or mouse.
 
+## Listen to the laptop 🎧 (v1.3)
+
+Control → **Listen to laptop**: hear the laptop's microphone live on your phone, at home or away
+(turn on Tailscale on the phone), even with the lid closed.
+
+- While you listen, the laptop stays awake and closing the lid does nothing. The old lid setting is put back
+  when you stop (and on the next start if BOT was closed mid-listen).
+- Auto volume boosts quiet rooms; **Record to phone** saves a .wav in Download/BOT.
+- Start listening before you close the lid: a sleeping laptop can't be woken from the phone.
+
 ## Talk through the laptop 🎙️ (v1.2)
 
 App → **Control** → **Talk through laptop**. Speak into the phone and your voice comes out of the laptop.
