@@ -38,3 +38,46 @@ manifest.write_text(s, encoding="utf-8")
 print(s)
 if "RECORD_AUDIO" not in s or "RecognitionService" not in s:
     sys.exit("patching AndroidManifest.xml failed")
+
+# Some plugins (e.g. flutter_pcm_sound) still compile against an old Android SDK, but the AndroidX
+# libraries they pull in need 34+. Make every Android library plugin compile against a current SDK.
+FORCE_SDK = 36
+KTS = f"""
+// BOT: compile all Android library plugins against SDK {FORCE_SDK} (old plugins pin an old one)
+subprojects {{
+    val botForceSdk = {{
+        val ext = extensions.findByName("android")
+        if (ext != null && plugins.hasPlugin("com.android.library")) {{
+            try {{
+                ext.javaClass.getMethod("setCompileSdk", Int::class.javaObjectType).invoke(ext, {FORCE_SDK})
+            }} catch (e: Exception) {{
+                ext.javaClass.getMethod("compileSdkVersion", Int::class.javaPrimitiveType).invoke(ext, {FORCE_SDK})
+            }}
+        }}
+    }}
+    if (state.executed) botForceSdk() else afterEvaluate {{ botForceSdk() }}
+}}
+"""
+GROOVY = f"""
+// BOT: compile all Android library plugins against SDK {FORCE_SDK} (old plugins pin an old one)
+subprojects {{ p ->
+    def botForceSdk = {{
+        if (p.plugins.hasPlugin("com.android.library") && p.extensions.findByName("android") != null) {{
+            p.android.compileSdkVersion {FORCE_SDK}
+        }}
+    }}
+    if (p.state.executed) {{ botForceSdk() }} else {{ p.afterEvaluate {{ botForceSdk() }} }}
+}}
+"""
+for name, block in (("android/build.gradle.kts", KTS), ("android/build.gradle", GROOVY)):
+    f = pathlib.Path(name)
+    if not f.exists():
+        continue
+    g = f.read_text(encoding="utf-8")
+    if "BOT: compile all Android library plugins" not in g:
+        g = g + "\n" + block
+        f.write_text(g, encoding="utf-8")
+    print(f"--- {name}\n{g}")
+    break
+else:
+    sys.exit("no android/build.gradle(.kts) found to patch")
