@@ -177,9 +177,36 @@ Control → **Laptop camera**: watch the room live from the laptop's camera on y
 - **Data saver / Normal / HD** quality, a **Night boost** that brightens a dark room, and the time stamped
   on every frame. Tap **Hear the room too** to add the laptop mic.
 - Frames are paced to the phone's connection, so a weak link just means fewer frames, not a growing delay.
-- **About the camera light:** on nearly every laptop the camera's LED is wired to the camera's power in
-  hardware — it turns on whenever the camera is on and *cannot* be switched off by software (that's a
-  deliberate privacy safeguard). For watching with no light, use **Listen to laptop** (sound only).
+- The camera's light is on while you watch (it can't be switched off by software), and the laptop shows a small
+  red "A phone is using this laptop's camera / microphone" sign. If you see it and it isn't you: Panic button.
+
+## Security 🛡️ (v1.5)
+
+App menu ⋮ → **Security**. Everything runs on the laptop itself (`pc-agent/guard.py`).
+
+- **Fingerprint lock** for the app (also locks again after a minute in the background).
+- **Guard mode**: locks the laptop; if someone touches it, unplugs the charger or plugs in a USB device you get an
+  alert and a photo, plus a siren if you want. Unlocking with the Windows password switches it off (and tells you).
+- **Trusted phones**: see, rename, disconnect, block or forget phones. The first phone that connects is trusted;
+  switch on **Trusted phones only** so the PIN alone isn't enough. Approve a phone from a trusted phone or from the
+  tray icon → *Trust the newest phone*. **New PIN** throws every other phone out.
+- **Panic**: lock, mute, stop camera / mic / commands, disconnect other phones. **Find laptop**: loud siren.
+- **Alerts**: wrong PINs, new phone, new app using the camera or mic, new startup program, new network.
+- **Tailscale only on new Wi-Fi**, **Clear copied keys**, a **check-up** and a **security diary**.
+
+Alerts reach the phone while the BOT app is open; otherwise they wait and show up when you open it.
+
+## Developer tools 👨‍💻 (v1.5)
+
+App menu ⋮ → **Developer** (trusted phones only, `pc-agent/dev_tools.py`).
+
+- **Projects**: your git projects with branch, changed files, commits to push / pull.
+- **Run commands** a project already has (npm scripts, pytest, make, cargo, flutter…) with live output, and a message
+  when they finish. Push / deploy / delete-like commands ask for the safety word. Add your own in the project folder:
+  `.bot-commands.json` → `{"start": "npm run dev"}`.
+- **Explain 🧠**: the free Groq AI explains an error. The last 70 lines are sent to Groq, with known keys hidden.
+- **Localhost on the phone**: open `localhost:3000` & co. in the phone's browser. Only your phone can use it.
+- **Free a busy port**, **find leaked API keys** before you push, and **GitHub build** results.
 
 ## Talk through the laptop 🎙️ (v1.2)
 

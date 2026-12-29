@@ -14,6 +14,7 @@ PERMISSIONS = [
     "android.permission.RECORD_AUDIO",
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.USE_BIOMETRIC",
 ]
 SPEECH_QUERY = """    <queries>
         <intent>
@@ -38,6 +39,22 @@ manifest.write_text(s, encoding="utf-8")
 print(s)
 if "RECORD_AUDIO" not in s or "RecognitionService" not in s:
     sys.exit("patching AndroidManifest.xml failed")
+
+# The fingerprint prompt (local_auth) needs a FragmentActivity and an AppCompat theme.
+activities = list(pathlib.Path("android/app/src/main").rglob("MainActivity.kt"))
+if not activities:
+    sys.exit("MainActivity.kt not found")
+for f in activities:
+    k = f.read_text(encoding="utf-8")
+    k = re.sub(r"\bFlutterActivity\b", "FlutterFragmentActivity", k)
+    f.write_text(k, encoding="utf-8")
+    print(f"--- {f}\n{k}")
+    if "FlutterFragmentActivity()" not in k:
+        sys.exit("patching MainActivity.kt failed")
+for f in pathlib.Path("android/app/src/main/res").glob("values*/styles.xml"):
+    x = f.read_text(encoding="utf-8")
+    x = re.sub(r'(<style name="LaunchTheme" parent=")[^"]*"', r'\1Theme.AppCompat.DayNight.NoActionBar"', x)
+    f.write_text(x, encoding="utf-8")
 
 # Some plugins (e.g. flutter_pcm_sound) still compile against an old Android SDK, but the AndroidX
 # libraries they pull in need 34+. Make every Android library plugin compile against a current SDK.

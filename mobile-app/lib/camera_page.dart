@@ -500,8 +500,8 @@ class _CameraPageState extends State<CameraPage> {
             ),
             const SizedBox(height: 4),
             const Text(
-              '💡 The laptop\'s camera light stays ON the whole time it\'s watching — that\'s built into the '
-              'hardware and can\'t be switched off. For no light, use "Listen to laptop" (sound only).',
+              '💡 While you watch, the laptop\'s camera light is on and a small red sign on its screen says so. '
+              'If you ever see that sign and it isn\'t you, press Panic on the Security page.',
               style: TextStyle(color: Colors.white38, fontSize: 11),
             ),
           ],

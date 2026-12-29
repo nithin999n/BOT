@@ -10,6 +10,7 @@ import 'air_mouse_page.dart';
 import 'care_page.dart';
 import 'connection.dart';
 import 'dashboard_page.dart';
+import 'dev_page.dart';
 import 'face.dart';
 import 'find_phone.dart';
 import 'gamepad_page.dart';
@@ -19,6 +20,7 @@ import 'phone_mic_page.dart';
 import 'routines_page.dart';
 import 'safety_word.dart';
 import 'screen_page.dart';
+import 'security_page.dart';
 import 'settings_dialog.dart';
 import 'style.dart';
 import 'touchpad_page.dart';
@@ -266,9 +268,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.touch_app),
@@ -1118,11 +1121,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   _personalize();
                 case 'help':
                   _showHelp();
+                case 'security':
+                  _open(SecurityPage(conn: conn));
+                case 'dev':
+                  _open(DevPage(conn: conn));
                 case 'settings':
                   _openSettings();
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'security',
+                child: Text('Security 🛡️'),
+              ),
+              const PopupMenuItem(value: 'dev', child: Text('Developer 👨‍💻')),
               const PopupMenuItem(value: 'routines', child: Text('Routines')),
               const PopupMenuItem(
                 value: 'world',

@@ -1,0 +1,4 @@
+{
+  "test: voice commands": "cd pc-agent && \"%LOCALAPPDATA%\\BOT\\venv\\Scripts\\python.exe\" -m unittest test_matcher test_routing test_smart",
+  "test: security & dev tools": "cd pc-agent && \"%LOCALAPPDATA%\\BOT\\venv\\Scripts\\python.exe\" -u test_security_dev.py"
+}

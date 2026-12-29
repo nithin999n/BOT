@@ -42,8 +42,11 @@ import router
 import routines
 import pet_more
 from phone_mic import MIC, has_cable
-from laptop_listen import LISTEN, default_mic
+from laptop_listen import LISTEN, default_mic, stay_awake
 from laptop_camera import CAMERA
+import guard as guard_mod
+from dev_tools import DEV
+from guard import GUARD
 import pet_ui
 import pet_world
 import reminders
@@ -180,7 +183,8 @@ def save_pet_life(data: dict) -> None:
 async def send_file_to_phone(path: str) -> None:
     """A file dropped on the desktop BOT -> the phone (Download/BOT)."""
     name = os.path.basename(path)
-    sess = next((s for s in SESSIONS if s.lan), None) or next(iter(SESSIONS), None)
+    # your own (trusted) phone first
+    sess = min(SESSIONS, key=lambda s: (not GUARD.trusted(s.phone), not s.lan), default=None)
     if sess is None:
         PET.file_sent(False, "Connect your phone first 📱 then drop it on me again!")
         return
@@ -480,20 +484,17 @@ async def refresh_tailscale_forever() -> None:
 
 async def keep_awake_forever() -> None:
     """While charging, stop Windows from sleeping so the phone can always reach the PC."""
-    es_continuous, es_system_required = 0x80000000, 0x00000001
-    set_state = ctypes.windll.kernel32.SetThreadExecutionState
-    set_state.restype = ctypes.c_uint
-    while True:
-        charging = actions.power_status().ACLineStatus == 1
-        set_state(ctypes.c_uint(es_continuous | (es_system_required if charging else 0)))
+    while True:  # (shared with listening / camera, so this never switches their "stay awake" off)
+        stay_awake("charging", actions.power_status().ACLineStatus == 1)
         await asyncio.sleep(60)
 
 
 # ---- one connected phone -------------------------------------------------------------
 
 class Session:
-    def __init__(self, ws):
+    def __init__(self, ws, phone: str = ""):
         self.ws = ws
+        self.phone = phone                      # which phone this is (see guard.py), "" = old app
         self.pending: dict = {}
         self.cursor_hz = 0                      # 0 = not tracking
         self.cursor_task: asyncio.Task | None = None
@@ -830,9 +831,145 @@ async def handle_confirm(sess: Session, msg: dict) -> None:
         await run_match(sess.ws, m, text)
 
 
+PHONE_INPUT = {"command", "quick", "routine_run", "tap", "mouse_move", "mouse_click", "mouse_button", "scroll",
+               "type_text", "key", "key_state", "media"}
+
+
+async def kick(sess: Session, why: str) -> None:
+    await _send_quietly(sess.ws, type="error", fatal=True, message=why)
+    await sess.ws.close()
+
+
+async def send_security(sess: Session, message: str = "", ok: bool = True) -> None:
+    await _send_quietly(sess.ws, type="security", message=message, ok=ok, **GUARD.state(sess))
+
+
+async def handle_security(sess: Session, kind: str, msg: dict) -> None:
+    """The app's Security page. Anyone connected may lock down; only trusted phones may change or see more."""
+    on = bool(msg.get("on"))
+    if kind == "sec_get":
+        return await send_security(sess)
+    if kind == "sec_panic":
+        GUARD.event("Panic button", "", "danger")
+        health.lock()
+        AGENT.stop()
+        smart.RUNNER.stop()
+        await CAMERA.stop()
+        await LISTEN.stop()
+        MIC.stop(MIC.owner)
+        DEV.close()
+        for s in list(SESSIONS):
+            s.screen_quality = None
+            if s is not sess and GUARD.trusted(sess.phone):  # a stranger can't throw YOU out
+                await kick(s, "Disconnected by the panic button.")
+        await asyncio.to_thread(guard_mod.mute)
+        return await send_security(sess, "Locked. Camera, mic and running commands are stopped, other phones are out.")
+    if kind == "sec_guard" and on:
+        GUARD.arm()
+        return await send_security(sess, f"Guard mode starts in {guard_mod.ARM_DELAY} seconds. Walk away 🥷")
+    if not GUARD.trusted(sess.phone):
+        return await send_security(sess, "This phone isn't trusted yet. On the laptop: BOT tray icon → "
+                                         "Trust the newest phone.", False)
+    if kind == "sec_guard":
+        GUARD.disarm("from your phone")
+        await send_security(sess, "Guard mode is off")
+    elif kind == "sec_ring":
+        GUARD.siren.start(15) if on else GUARD.siren.stop()
+        await send_security(sess, "Ringing 📢" if on else "")
+    elif kind == "sec_option":
+        name = str(msg.get("name", ""))
+        if name in guard_mod.DEFAULTS:
+            GUARD.set_opt(name, on)
+            GUARD.event("Setting changed", f"{name}: {'on' if on else 'off'}")
+        if name == "trusted_only" and on:
+            for s in list(SESSIONS):
+                if not GUARD.trusted(s.phone):
+                    await kick(s, "Only trusted phones can connect now.")
+        await send_security(sess)
+    elif kind == "sec_wifi":
+        CFG["known_wifi"] = sorted({*CFG.get("known_wifi", []), *GUARD.net})
+        GUARD.event("Network trusted", ", ".join(GUARD.net))
+        await send_security(sess)
+    elif kind == "sec_phone":
+        key, action = str(msg.get("key", "")), str(msg.get("action", ""))
+        p = GUARD.phones.get(key)
+        if p is None:
+            return await send_security(sess)
+        if action == "rename":
+            p["name"] = str(msg.get("name", "")).strip()[:40] or p["name"]
+            save_config()
+        elif action == "trust":
+            p["trusted"], p["blocked"] = True, False
+            GUARD.event("Phone trusted", p["name"])
+        elif key != sess.phone and action in ("kick", "untrust", "block", "forget"):
+            if action == "forget":
+                del GUARD.phones[key]
+            elif action != "kick":
+                p["trusted"] = False
+                p["blocked"] = action == "block"
+            GUARD.event({"kick": "Phone disconnected", "untrust": "Phone not trusted any more",
+                         "block": "Phone blocked", "forget": "Phone forgotten"}[action], p["name"])
+            for s in list(SESSIONS):
+                if s.phone == key:
+                    await kick(s, "You were disconnected from the laptop.")
+        await send_security(sess)
+    elif kind == "sec_new_pin":  # lost phone: every other phone is out and needs the new PIN
+        pin = GUARD.new_pin()
+        for key in [k for k in GUARD.phones if k != sess.phone]:
+            del GUARD.phones[key]
+        save_config()
+        await send(sess.ws, type="new_pin", pin=pin)
+        for s in list(SESSIONS):
+            if s is not sess:
+                await kick(s, "The PIN was changed.")
+        await send_security(sess, f"New PIN: {pin}. This phone already knows it; all other phones are out.")
+    elif kind == "sec_checkup":
+        await send(sess.ws, type="checkup", items=await asyncio.to_thread(GUARD.checkup, security.is_set(CFG)))
+    elif kind == "sec_clear_log":
+        CFG["security_log"] = []
+        save_config()
+        await send_security(sess)
+
+
+async def _background(sess: Session, coro) -> None:
+    try:
+        await coro
+    except websockets.ConnectionClosed:
+        pass
+    except Exception:
+        log.exception("Phone request failed")
+        await _send_quietly(sess.ws, type="dev_note", ok=False, message="Something went wrong (see bot.log).")
+
+
+def in_background(sess: Session, coro) -> None:
+    """For slow requests, and ones that wait for an answer from the phone."""
+    task = asyncio.create_task(_background(sess, coro))
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
+
+
+_BACKGROUND: set = set()
+
+
+async def tell_trusted(**msg) -> None:
+    for s in list(SESSIONS):
+        if GUARD.trusted(s.phone):
+            await _send_quietly(s.ws, **msg)
+
+
 async def dispatch(sess: Session, msg: dict) -> None:
     kind = msg.get("type")
-    if kind == "command":
+    if kind in PHONE_INPUT:
+        GUARD.note_phone_input()
+    if isinstance(kind, str) and kind.startswith("sec_"):
+        in_background(sess, handle_security(sess, kind, msg))
+    elif isinstance(kind, str) and kind.startswith("dev_"):
+        if GUARD.trusted(sess.phone):
+            in_background(sess, DEV.handle(sess, msg, send, ask_safety_word))
+        else:
+            await send(sess.ws, type="dev_note", ok=False, untrusted=True,
+                       message="Trust this phone first. On the laptop: BOT tray icon → Trust the newest phone.")
+    elif kind == "command":
         await handle_command(sess, msg)
     elif kind == "confirm_reply":
         await handle_confirm(sess, msg)
@@ -1172,10 +1309,23 @@ def make_handler(cfg: dict):
         if hello.get("type") != "hello" or not hmac.compare_digest(pin, cfg["pin"]):
             _bad_pins.setdefault(ip, []).append(time.time())
             log.warning("Wrong PIN from %s", ip)
+            if len(_bad_pins[ip]) >= MAX_BAD_PINS:
+                await GUARD.warn("Wrong PIN 5 times 🚫", f"Someone at {ip} tried to connect. Blocked for 5 minutes.")
+            else:
+                GUARD.event("Wrong PIN", f"from {ip}", "warn")
             await asyncio.sleep(1)
             await send(ws, type="error", fatal=True, message="Wrong PIN. Check the PIN shown on the PC.")
             return
 
+        via_ts = bool(_tailscale_ip) and ws.local_address[0] == _tailscale_ip
+        ok, why, phone, new = GUARD.admit(str(hello.get("device_id", "")), str(hello.get("name", "")), ip, via_ts)
+        if new and not GUARD.trusted(phone):
+            await GUARD.warn("New phone 📱", f"“{GUARD.phones[phone]['name']}” used your PIN from {ip}"
+                                             + ("" if ok else ". I didn't let it in."))
+        if not ok:
+            log.info("Refused a phone from %s: %s", ip, why)
+            await send(ws, type="error", fatal=True, message=why)
+            return
         log.info("Phone connected from %s", ip)
         await send(ws, type="welcome", pc=socket.gethostname(), tailscale=_tailscale_ip,
                    bubble=BUBBLE.wanted, ai=AGENT.available, busy=AGENT.busy or smart.RUNNER.busy,
@@ -1185,10 +1335,10 @@ def make_handler(cfg: dict):
                    away_alerts=list(ALERTS),
                    features=["cursor", "screen", "touchpad", "keys", "bubble", "ai", "keyword",
                              "routines", "files", "clipboard", "style", "health", "alerts", "gamepad", "pet",
-                             "world", "travel", "find_phone", "music", "notify", "phone_mic", "listen", "camera"],
+                             "world", "travel", "find_phone", "music", "notify", "phone_mic", "listen", "camera", "security", "dev"],
                    now_playing=_now_playing())
         ALERTS.clear()
-        sess = Session(ws)
+        sess = Session(ws, phone)
         SESSIONS.add(sess)
         PET.react("happy", 2.0)
         try:
@@ -1269,7 +1419,14 @@ async def main() -> int:
         save_dir=Path.home() / "Pictures" / "BOT Snips")
     snipper.start()
     apply_style()
-    jobs = [asyncio.create_task(refresh_tailscale_forever()), asyncio.create_task(watch_forever())]
+    GUARD.cfg, GUARD.save = CFG, save_config
+    GUARD.sessions, GUARD.alert, GUARD.photo = lambda: SESSIONS, push_alert, intruder_photo
+    GUARD.busy = lambda: AGENT.busy or smart.RUNNER.busy
+    GUARD.uses, GUARD.local_ip = lambda: (CAMERA.on, LISTEN.on), local_ip
+    DEV.cfg, DEV.save, DEV.tell, DEV.alert = CFG, save_config, tell_trusted, push_alert
+    DEV.say, DEV.ai_key = lambda text: PET.say(text, 5), groq_agent.current_key
+    jobs = [asyncio.create_task(refresh_tailscale_forever()), asyncio.create_task(watch_forever()),
+            asyncio.create_task(GUARD.run_forever())]
     if cfg.get("keep_awake_when_charging", True):
         jobs.append(asyncio.create_task(keep_awake_forever()))
 
@@ -1336,11 +1493,14 @@ async def main() -> int:
             ("💬 Talk to buddy", lambda: PET.fun_cmd("more_cmd", "chat")),
             ("🧠 Groq key (free AI brain)", set_groq_key),
             ("🔑 Gemini key for chat (optional, free)", set_gemini_key),
+            ("📱 Trust the newest phone", lambda: PET.say(GUARD.trust_newest(), 6)),
             ("📱 Phone", [("📢 Find my phone", from_tray(find_phone)),
                          (lambda _i: f"✂️ Snip to phone ({snipper.label})", lambda: _threading.Thread(target=snipper.snip, daemon=True).start())]),
         ],
         toggles=[("📸 Photo when someone unlocks", lambda: PET.life.d["options"].get("intruder_photo", True),
-                  lambda on: PET.fun_cmd("set_option", "intruder_photo", on))])
+                  lambda on: PET.fun_cmd("set_option", "intruder_photo", on)),
+                 ("🛡️ Trusted phones only", lambda: GUARD.opt("trusted_only"),
+                  lambda on: GUARD.set_opt("trusted_only", on))])
     TRAY.start()
 
     try:
@@ -1348,6 +1508,7 @@ async def main() -> int:
     finally:
         await LISTEN.stop()
         await CAMERA.stop()
+        DEV.close()
         TRAY.stop()
         for job in jobs:
             job.cancel()

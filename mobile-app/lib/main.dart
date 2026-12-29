@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_lock.dart';
 import 'home_page.dart';
 import 'style.dart';
 
@@ -14,7 +15,10 @@ class BotApp extends StatelessWidget {
     return ValueListenableBuilder<BotStyle>(
       valueListenable: style,
       builder: (context, s, _) {
-        final scheme = ColorScheme.fromSeed(seedColor: s.color, brightness: Brightness.dark);
+        final scheme = ColorScheme.fromSeed(
+          seedColor: s.color,
+          brightness: Brightness.dark,
+        );
         return MaterialApp(
           title: s.name,
           debugShowCheckedModeBanner: false,
@@ -23,9 +27,13 @@ class BotApp extends StatelessWidget {
             useMaterial3: true,
             colorScheme: scheme,
             scaffoldBackgroundColor: const Color(0xFF070C1C),
-            appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF070C1C), centerTitle: false),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Color(0xFF070C1C),
+              centerTitle: false,
+            ),
           ),
           theme: ThemeData(useMaterial3: true, colorScheme: scheme),
+          builder: (_, child) => AppLock(child: child ?? const SizedBox()),
           home: const HomePage(),
         );
       },

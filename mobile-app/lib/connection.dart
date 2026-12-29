@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -87,6 +88,17 @@ class BotConnection extends ChangeNotifier {
   final camState = ValueNotifier<Map<String, dynamic>?>(
     null,
   ); // laptop camera -> phone status
+  final security = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // the Security page (guard.py)
+  final checkup = ValueNotifier<List<dynamic>?>(null);
+  final _dev = StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Developer tools: every "dev_…" message from the PC.
+  Stream<Map<String, dynamic>> get dev => _dev.stream;
+  String _deviceId =
+      ''; // this phone's secret id, so the PC can tell your phone from others
+  String liveHost = ''; // the address we're connected to right now
   final _audio = StreamController<Uint8List>.broadcast();
   final _camFrames = StreamController<Uint8List>.broadcast();
 
@@ -130,6 +142,15 @@ class BotConnection extends ChangeNotifier {
     remoteHost = p.getString('remoteHost') ?? '';
     mac = p.getString('mac') ?? '';
     broadcast = p.getString('broadcast') ?? '';
+    _deviceId = p.getString('deviceId') ?? '';
+    if (_deviceId.isEmpty) {
+      final rnd = Random.secure();
+      _deviceId = [
+        for (var i = 0; i < 16; i++)
+          rnd.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ].join();
+      await p.setString('deviceId', _deviceId);
+    }
     notifyListeners();
   }
 
@@ -204,7 +225,16 @@ class BotConnection extends ChangeNotifier {
       onError: (Object _) => _onClosed(c),
       cancelOnError: true,
     );
-    c.sink.add(jsonEncode({'type': 'hello', 'pin': pin, 'device': 'android'}));
+    liveHost = h;
+    c.sink.add(
+      jsonEncode({
+        'type': 'hello',
+        'pin': pin,
+        'device': 'android',
+        'device_id': _deviceId,
+        'name': 'Android phone',
+      }),
+    );
     return true;
   }
 
@@ -308,7 +338,18 @@ class BotConnection extends ChangeNotifier {
       return;
     }
     final text = (msg['message'] ?? '').toString();
+    if ('${msg['type']}'.startsWith('dev_')) {
+      _dev.add(msg);
+      return;
+    }
     switch (msg['type']) {
+      case 'security':
+        security.value = msg;
+      case 'checkup':
+        checkup.value = msg['items'] as List<dynamic>?;
+      case 'new_pin': // you changed the PIN from this phone
+        pin = (msg['pin'] ?? pin).toString();
+        save();
       case 'cursor':
         cursor.value = CursorPos(
           _d(msg, 'vx'),
@@ -715,6 +756,9 @@ class BotConnection extends ChangeNotifier {
     micState.dispose();
     listenState.dispose();
     camState.dispose();
+    security.dispose();
+    checkup.dispose();
+    _dev.close();
     _audio.close();
     _camFrames.close();
     for (final d in _downloads.values) {

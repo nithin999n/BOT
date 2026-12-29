@@ -1,7 +1,7 @@
 name: bot_app
 description: BOT - control your PC with your voice.
 publish_to: "none"
-version: 1.4.0+23
+version: 1.5.0+24
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -21,6 +21,10 @@ dependencies:
   wakelock_plus: 1.8.2
   # laptop mic -> phone speaker (raw PCM playback)
   flutter_pcm_sound: 3.3.3
+  # fingerprint lock for the app
+  local_auth: ^3.0.4
+  # open the laptop's localhost in the phone's browser
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_lints: ^4.0.0
