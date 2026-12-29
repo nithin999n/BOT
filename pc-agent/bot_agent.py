@@ -983,6 +983,8 @@ async def dispatch(sess: Session, msg: dict) -> None:
             PET.mic_on = True
     elif kind == "listen_start":  # hear the laptop's mic on the phone (also with the lid closed)
         LISTEN.auto = msg.get("auto", True) is not False
+        if msg.get("denoise") in ("off", "normal", "strong"):
+            LISTEN.denoise = msg["denoise"]
         ok, message = await LISTEN.start(sess, msg.get("gain", 1.0), bool(msg.get("keep_lid", True)))
         await send(sess.ws, type="listen_state", on=ok, message=message, keep_lid=LISTEN.keep_lid if ok else False,
                    mic=await asyncio.to_thread(default_mic))
@@ -993,6 +995,8 @@ async def dispatch(sess: Session, msg: dict) -> None:
         LISTEN.set_gain(msg.get("value", 1.0))
         if "auto" in msg:
             LISTEN.auto = msg.get("auto") is not False
+        if msg.get("denoise") in ("off", "normal", "strong"):
+            LISTEN.denoise = msg["denoise"]
     elif kind == "listen_lid":
         if LISTEN.owner is sess:
             await asyncio.to_thread(LISTEN._set_lid, bool(msg.get("on", True)))

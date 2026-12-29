@@ -17,6 +17,8 @@ import subprocess
 
 import numpy as np
 
+from denoise import Denoiser
+
 log = logging.getLogger("bot")
 
 RATE = 16000
@@ -74,7 +76,9 @@ class LaptopListen:
         self.owner = None          # the phone session that's listening
         self.gain = 1.0          # your volume on top of auto volume
         self.auto = True         # auto volume: quiet rooms get boosted, loud sounds don't blast
-        self._agc = 4.0
+        self._agc = 3.0
+        self.denoise = "normal"   # noise cancelling: off / normal / strong
+        self._dn = Denoiser()
         self.keep_lid = True
         self._stream = None
         self._queue: asyncio.Queue | None = None
@@ -146,6 +150,7 @@ class LaptopListen:
         self._stream = stream
         self.owner = owner
         stream.start()
+        self._dn.reset()
         self._task = asyncio.create_task(self._sender(owner))
         self._stay_awake(True)
         self._set_lid(keep_lid)
@@ -193,12 +198,18 @@ class LaptopListen:
         if self._ratio != 1.0:  # resample to 16 kHz
             n = int(len(pcm) / self._ratio)
             pcm = np.interp(np.linspace(0, len(pcm) - 1, n), np.arange(len(pcm)), pcm)
+        if self.denoise != "off":  # noise cancelling (fan hiss, hum, mic hiss...)
+            self._dn.set_mode(self.denoise)
+            pcm = self._dn.process(pcm)
+            if not len(pcm):
+                return
         g = self.gain
         if self.auto:
             rms = float(np.sqrt(np.mean(pcm * pcm))) if len(pcm) else 0.0
-            want = max(1.0, min(16.0, 2500.0 / (rms + 1.0)))
-            # loud -> turn down at once; quiet -> turn up slowly (so a pause doesn't become hiss)
-            self._agc = want if want < self._agc else self._agc + (want - self._agc) * 0.03
+            if rms > 120 or rms * self._agc > 2500:  # only real sounds move the volume; silence keeps it
+                want = max(1.0, min(8.0, 2500.0 / (rms + 1.0)))
+                # loud -> turn down at once; quiet -> turn up slowly
+                self._agc = want if want < self._agc else self._agc + (want - self._agc) * 0.03
             g *= self._agc
         pcm = np.clip(pcm * g, -32768, 32767).astype("<i2").tobytes()
         self._loop.call_soon_threadsafe(self._put, pcm)

@@ -21,7 +21,9 @@ class ListenPage extends StatefulWidget {
 
 class _ListenPageState extends State<ListenPage> {
   static const _rate = 16000;
-  static const _maxDelay = 0.8; // seconds; if we fall further behind, skip ahead so it stays live
+  double _head = 0.2; // seconds collected before playing; grows if the connection keeps stuttering
+  double get _maxDelay => _head + 0.6; // if we fall further behind, skip ahead so it stays live
+  int _dropouts = 0;
 
   StreamSubscription<Uint8List>? _sub;
   Timer? _noReply;
@@ -30,6 +32,7 @@ class _ListenPageState extends State<ListenPage> {
   bool _pcOn = false; // the laptop is streaming its mic
   bool _keepLid = true;
   bool _auto = true;
+  String _denoise = 'normal'; // noise cancelling on the laptop: off / normal / strong
   double _gain = 1.0;
   double _level = 0;
   String _status = '';
@@ -115,7 +118,7 @@ class _ListenPageState extends State<ListenPage> {
   }
 
   void _askPc() {
-    conn.send({'type': 'listen_start', 'gain': _gain, 'keep_lid': _keepLid, 'auto': _auto});
+    conn.send({'type': 'listen_start', 'gain': _gain, 'keep_lid': _keepLid, 'auto': _auto, 'denoise': _denoise});
     _noReply?.cancel();
     _noReply = Timer(const Duration(seconds: 6), () {
       if (mounted && _want && !_pcOn) {
@@ -198,7 +201,8 @@ class _ListenPageState extends State<ListenPage> {
   void _play(Int16List samples) {
     if (_prebuffering) {
       _pending.add(samples);
-      if (_pending.length < 3) return; // ~180 ms head start
+      final have = _pending.fold<int>(0, (n, p) => n + p.length) / _rate;
+      if (have < _head) return; // small head start so hiccups don't crackle
       _prebuffering = false;
       _clock
         ..reset()
@@ -212,7 +216,9 @@ class _ListenPageState extends State<ListenPage> {
     }
     final buffered = _fed - _clock.elapsedMilliseconds / 1000.0;
     if (buffered < 0) {
-      // ran dry (network hiccup): build a small head start again
+      // ran dry (network hiccup): build a head start again, a bit bigger each time it keeps happening
+      _dropouts++;
+      if (_head < 0.6) _head = math.min(0.6, _head + 0.1);
       _prebuffering = true;
       _pending
         ..clear()
@@ -377,7 +383,10 @@ class _ListenPageState extends State<ListenPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            live ? (last == null ? 'Quiet so far 🤫' : 'Last sound: ${_timeOfDay(last)}') : (_mic.isEmpty ? '' : 'Mic: $_mic'),
+            live
+                ? '${last == null ? 'Quiet so far 🤫' : 'Last sound: ${_timeOfDay(last)}'}'
+                    '${_dropouts > 2 ? ' · weak connection, buffering ${(_head * 1000).round()} ms' : ''}'
+                : (_mic.isEmpty ? '' : 'Mic: $_mic'),
             textAlign: TextAlign.center,
             style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
           ),
@@ -400,9 +409,34 @@ class _ListenPageState extends State<ListenPage> {
             value: _auto,
             onChanged: (v) {
               setState(() => _auto = v);
-              conn.send({'type': 'listen_gain', 'value': _gain, 'auto': v});
+              conn.send({'type': 'listen_gain', 'value': _gain, 'auto': v, 'denoise': _denoise});
             },
           ),
+          const SizedBox(height: 4),
+          Text('Noise cancelling', style: TextStyle(fontWeight: FontWeight.w600, color: cs.onSurface)),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'off', label: Text('Off')),
+              ButtonSegment(value: 'normal', icon: Icon(Icons.noise_aware), label: Text('Normal')),
+              ButtonSegment(value: 'strong', icon: Icon(Icons.noise_control_off), label: Text('Strong')),
+            ],
+            selected: {_denoise},
+            onSelectionChanged: (v) {
+              setState(() => _denoise = v.first);
+              conn.send({'type': 'listen_gain', 'value': _gain, 'auto': _auto, 'denoise': _denoise});
+            },
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _denoise == 'strong'
+                ? 'Strong: removes more noise, voices sound a little thinner'
+                : (_denoise == 'normal'
+                    ? 'Normal: removes fan hiss, hum and buzz, keeps every real sound'
+                    : 'Off: the raw sound from the laptop mic'),
+            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
           Row(children: [
             const Icon(Icons.volume_down),
             Expanded(
@@ -413,7 +447,7 @@ class _ListenPageState extends State<ListenPage> {
                 divisions: 15,
                 label: '${_gain.toStringAsFixed(2)}×',
                 onChanged: (v) => setState(() => _gain = v),
-                onChangeEnd: (v) => conn.send({'type': 'listen_gain', 'value': v, 'auto': _auto}),
+                onChangeEnd: (v) => conn.send({'type': 'listen_gain', 'value': v, 'auto': _auto, 'denoise': _denoise}),
               ),
             ),
             const Icon(Icons.volume_up),
