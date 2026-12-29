@@ -63,6 +63,18 @@ def set_lid(ac: int, dc: int) -> bool:
         return False
 
 
+_AWAKE: set[str] = set()  # who needs the laptop awake right now ("listen", "camera")
+
+
+def stay_awake(reason: str, on: bool) -> None:
+    """Keep the laptop from sleeping while anyone (listening, camera) still needs it.
+    Call on the asyncio thread (the setting belongs to the thread that set it)."""
+    (_AWAKE.add if on else _AWAKE.discard)(reason)
+    flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED if _AWAKE else 0)
+    if not ctypes.windll.kernel32.SetThreadExecutionState(flags) and _AWAKE:
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+
+
 def default_mic() -> str:
     try:
         import sounddevice as sd
@@ -118,9 +130,7 @@ class LaptopListen:
 
     @staticmethod
     def _stay_awake(on: bool) -> None:
-        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED | ES_AWAYMODE_REQUIRED if on else 0)
-        if not ctypes.windll.kernel32.SetThreadExecutionState(flags) and on:
-            ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+        stay_awake("listen", on)
 
     # -- start / stop (call on the asyncio loop) --------------------------------------------------
     async def start(self, owner, gain: float = 2.0, keep_lid: bool = True) -> tuple[bool, str]:

@@ -384,22 +384,27 @@ def snap(path: str, sticker=None, caption: str = "") -> bool:
     except Exception as exc:
         log.info("Camera unavailable: %s", exc)
         return False
-    cam = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-    try:
-        if not cam.isOpened():
-            return False
-        cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    try:  # the phone is watching the camera live: use that picture (the camera can't open twice)
+        from laptop_camera import CAMERA
+        frame = CAMERA.frame_copy()
+    except Exception:
         frame = None
-        for _ in range(12):  # let the camera adjust its exposure
-            ok, f = cam.read()
-            if ok:
-                frame = f
-            time.sleep(0.05)
-        if frame is None:
-            return False
-    finally:
-        cam.release()
+    if frame is None:
+        cam = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        try:
+            if not cam.isOpened():
+                return False
+            cam.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+            cam.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+            for _ in range(12):  # let the camera adjust its exposure
+                ok, f = cam.read()
+                if ok:
+                    frame = f
+                time.sleep(0.05)
+            if frame is None:
+                return False
+        finally:
+            cam.release()
     img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)).convert("RGBA")
     if sticker is not None:
         s = sticker.copy()

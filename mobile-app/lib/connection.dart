@@ -27,8 +27,15 @@ class ScreenInfo {
 }
 
 class BotEvent {
-  const BotEvent(this.type, this.message, {this.ok = true, this.id = '', this.keyword = false});
-  final String type; // welcome, result, progress, confirm, error, log, screen_error, keyword_status
+  const BotEvent(
+    this.type,
+    this.message, {
+    this.ok = true,
+    this.id = '',
+    this.keyword = false,
+  });
+  final String
+  type; // welcome, result, progress, confirm, error, log, screen_error, keyword_status
   final String message;
   final bool ok;
   final String id;
@@ -44,12 +51,14 @@ class BotConnection extends ChangeNotifier {
   int port = 8765;
   String pin = '';
   String pcName = '';
-  String remoteHost = ''; // Tailscale address, learned from the PC automatically
+  String remoteHost =
+      ''; // Tailscale address, learned from the PC automatically
 
   Link link = Link.offline;
   bool viaRemote = false;
   bool bubbleOn = true;
-  bool aiReady = false; // the PC has an Anthropic API key: "do anything" tasks work
+  bool aiReady =
+      false; // the PC has an Anthropic API key: "do anything" tasks work
   bool keywordSet = false; // a safety word is set on the PC
   bool busy = false; // the PC is working on an AI task right now
   String mac = ''; // the PC's network card, for Wake-on-LAN
@@ -57,18 +66,38 @@ class BotConnection extends ChangeNotifier {
   List<Map<String, dynamic>> routines = [];
   bool petOn = true; // the little BOT on the PC desktop
   Map<String, dynamic> walkaway = {'enabled': false, 'minutes': 1};
-  final health = ValueNotifier<Map<String, dynamic>?>(null); // cpu, ram, battery, charging, feeling
-  final petStats = ValueNotifier<Map<String, dynamic>?>(null); // desktop BOT: level, hunger, happy, outfit
-  final world = ValueNotifier<Map<String, dynamic>?>(null); // love meter, badges, diary, moods, moments...
-  final nowPlaying = ValueNotifier<Map<String, dynamic>?>(null); // music playing on the PC
-  final micState = ValueNotifier<Map<String, dynamic>?>(null); // phone mic -> laptop status
-  final listenState = ValueNotifier<Map<String, dynamic>?>(null); // laptop mic -> phone status
+  final health = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // cpu, ram, battery, charging, feeling
+  final petStats = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // desktop BOT: level, hunger, happy, outfit
+  final world = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // love meter, badges, diary, moods, moments...
+  final nowPlaying = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // music playing on the PC
+  final micState = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // phone mic -> laptop status
+  final listenState = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // laptop mic -> phone status
+  final camState = ValueNotifier<Map<String, dynamic>?>(
+    null,
+  ); // laptop camera -> phone status
   final _audio = StreamController<Uint8List>.broadcast();
+  final _camFrames = StreamController<Uint8List>.broadcast();
 
   /// Live sound from the laptop's microphone (PCM16, 16 kHz, mono).
   Stream<Uint8List> get audio => _audio.stream;
+
+  /// Live JPEG frames from the laptop's camera.
+  Stream<Uint8List> get camFrames => _camFrames.stream;
   bool botOnPhone = false; // the desktop BOT followed you to the phone
-  final Map<String, ({IOSink sink, String path})> _downloads = {}; // files coming from the PC
+  final Map<String, ({IOSink sink, String path})> _downloads =
+      {}; // files coming from the PC
   final _fileEvents = StreamController<Map<String, dynamic>>.broadcast();
 
   final cursor = ValueNotifier<CursorPos?>(null);
@@ -88,7 +117,8 @@ class BotConnection extends ChangeNotifier {
   bool _foreground = true;
   String? _screenQuality; // set while the screen page is open
 
-  bool get configured => (host.isNotEmpty || remoteHost.isNotEmpty) && pin.isNotEmpty;
+  bool get configured =>
+      (host.isNotEmpty || remoteHost.isNotEmpty) && pin.isNotEmpty;
   bool get online => link == Link.online;
 
   Future<void> load() async {
@@ -195,7 +225,8 @@ class BotConnection extends ChangeNotifier {
     _failures++;
     cursor.value = null;
     _setLink(Link.offline);
-    if (wasOnline) _events.add(const BotEvent('log', 'Disconnected from PC', ok: false));
+    if (wasOnline)
+      _events.add(const BotEvent('log', 'Disconnected from PC', ok: false));
     _scheduleRetry();
   }
 
@@ -230,7 +261,13 @@ class BotConnection extends ChangeNotifier {
       pcName = found.name;
       if (found.tailscale.isNotEmpty) remoteHost = found.tailscale;
       await save();
-      if (changed) _events.add(BotEvent('log', 'Found ${found.name} at its new address ${found.host}'));
+      if (changed)
+        _events.add(
+          BotEvent(
+            'log',
+            'Found ${found.name} at its new address ${found.host}',
+          ),
+        );
     } finally {
       _rediscovering = false;
     }
@@ -247,10 +284,18 @@ class BotConnection extends ChangeNotifier {
   void _onMessage(dynamic raw) {
     if (raw is! String) {
       // binary message = one JPEG frame of the PC screen
-      final bytes = raw is Uint8List ? raw : Uint8List.fromList((raw as List).cast<int>());
+      final bytes = raw is Uint8List
+          ? raw
+          : Uint8List.fromList((raw as List).cast<int>());
       if (bytes.length > 2 && bytes[0] == 0x41 && bytes[1] == 0x55) {
         // "AU" + PCM16 = sound from the laptop's mic
         _audio.add(Uint8List.sublistView(bytes, 2));
+        return;
+      }
+      if (bytes.length > 2 && bytes[0] == 0x43 && bytes[1] == 0x4D) {
+        // "CM" + JPEG = a frame from the laptop's camera
+        _camFrames.add(Uint8List.sublistView(bytes, 2));
+        send({'type': 'cam_ack'});
         return;
       }
       _frames.add(bytes);
@@ -265,8 +310,14 @@ class BotConnection extends ChangeNotifier {
     final text = (msg['message'] ?? '').toString();
     switch (msg['type']) {
       case 'cursor':
-        cursor.value = CursorPos(_d(msg, 'vx'), _d(msg, 'vy'), _d(msg, 'mx'), _d(msg, 'my'),
-            msg['bot'] == true, DateTime.now());
+        cursor.value = CursorPos(
+          _d(msg, 'vx'),
+          _d(msg, 'vy'),
+          _d(msg, 'mx'),
+          _d(msg, 'my'),
+          msg['bot'] == true,
+          DateTime.now(),
+        );
       case 'welcome':
         pcName = (msg['pc'] ?? 'PC').toString();
         final ts = (msg['tailscale'] ?? '').toString();
@@ -281,16 +332,25 @@ class BotConnection extends ChangeNotifier {
         }
         routines = _routinesFrom(msg['routines']);
         petOn = msg['pet'] != false;
-        if (msg['walkaway'] is Map) walkaway = Map<String, dynamic>.from(msg['walkaway'] as Map);
-        if (msg['health'] is Map) health.value = Map<String, dynamic>.from(msg['health'] as Map);
-        if (msg['pet_stats'] is Map) petStats.value = Map<String, dynamic>.from(msg['pet_stats'] as Map);
-        if (msg['now_playing'] is Map) nowPlaying.value = Map<String, dynamic>.from(msg['now_playing'] as Map);
-        botOnPhone = (msg['pet_stats'] is Map) && (msg['pet_stats'] as Map)['away'] == true;
+        if (msg['walkaway'] is Map)
+          walkaway = Map<String, dynamic>.from(msg['walkaway'] as Map);
+        if (msg['health'] is Map)
+          health.value = Map<String, dynamic>.from(msg['health'] as Map);
+        if (msg['pet_stats'] is Map)
+          petStats.value = Map<String, dynamic>.from(msg['pet_stats'] as Map);
+        if (msg['now_playing'] is Map)
+          nowPlaying.value = Map<String, dynamic>.from(
+            msg['now_playing'] as Map,
+          );
+        botOnPhone =
+            (msg['pet_stats'] is Map) &&
+            (msg['pet_stats'] as Map)['away'] == true;
         final away = msg['away_alerts'];
         if (away is List && away.isNotEmpty) {
           final lines = [
             for (final a in away)
-              if (a is Map) '${a['time'] ?? ''}  ${a['title'] ?? ''}: ${a['message'] ?? ''}'
+              if (a is Map)
+                '${a['time'] ?? ''}  ${a['title'] ?? ''}: ${a['message'] ?? ''}',
           ];
           _events.add(BotEvent('away', lines.join('\n')));
         }
@@ -298,8 +358,14 @@ class BotConnection extends ChangeNotifier {
         _setLink(Link.online);
         save();
         _syncSubscriptions();
-        _events.add(BotEvent('welcome',
-            viaRemote ? 'Connected to $pcName from outside (Tailscale)' : 'Connected to $pcName'));
+        _events.add(
+          BotEvent(
+            'welcome',
+            viaRemote
+                ? 'Connected to $pcName from outside (Tailscale)'
+                : 'Connected to $pcName',
+          ),
+        );
       case 'result':
         if (msg['busy'] == false && busy) {
           busy = false;
@@ -313,7 +379,14 @@ class BotConnection extends ChangeNotifier {
         }
         _events.add(BotEvent('progress', text));
       case 'confirm':
-        _events.add(BotEvent('confirm', text, id: (msg['id'] ?? '').toString(), keyword: msg['keyword'] == true));
+        _events.add(
+          BotEvent(
+            'confirm',
+            text,
+            id: (msg['id'] ?? '').toString(),
+            keyword: msg['keyword'] == true,
+          ),
+        );
       case 'keyword_status':
         keywordSet = msg['set'] == true;
         notifyListeners();
@@ -341,6 +414,8 @@ class BotConnection extends ChangeNotifier {
         micState.value = msg;
       case 'listen_state': // listening to the laptop: is its mic streaming to us?
         listenState.value = msg;
+      case 'cam_state': // watching the laptop camera: is it streaming to us?
+        camState.value = msg;
       case 'chat_reply':
         _events.add(BotEvent('chat_reply', (msg['text'] ?? '').toString()));
       case 'pet_travel':
@@ -348,25 +423,36 @@ class BotConnection extends ChangeNotifier {
         notifyListeners();
         _events.add(BotEvent('travel', (msg['where'] ?? '').toString()));
       case 'file_down':
-        _startDownload((msg['id'] ?? '').toString(), (msg['name'] ?? 'file').toString());
+        _startDownload(
+          (msg['id'] ?? '').toString(),
+          (msg['name'] ?? 'file').toString(),
+        );
       case 'file_down_chunk':
         final part = _downloads[(msg['id'] ?? '').toString()];
-        if (part != null) part.sink.add(base64Decode((msg['data'] ?? '').toString()));
+        if (part != null)
+          part.sink.add(base64Decode((msg['data'] ?? '').toString()));
       case 'file_down_end':
         final id = (msg['id'] ?? '').toString();
         final done = _downloads.remove(id);
         if (done != null) {
-          done.sink.close().then((_) => _events.add(BotEvent('file_received', done.path)));
+          done.sink.close().then(
+            (_) => _events.add(BotEvent('file_received', done.path)),
+          );
         }
       case 'alert':
-        _events.add(BotEvent('alert', text, id: (msg['title'] ?? 'BOT').toString()));
+        _events.add(
+          BotEvent('alert', text, id: (msg['title'] ?? 'BOT').toString()),
+        );
       case 'pet':
         petOn = msg['on'] == true;
         notifyListeners();
       case 'pet_event': // the desktop BOT was thrown / petted on the PC
         _events.add(BotEvent('pet_event', (msg['event'] ?? '').toString()));
       case 'walkaway':
-        walkaway = {'enabled': msg['enabled'] == true, 'minutes': msg['minutes'] ?? 1};
+        walkaway = {
+          'enabled': msg['enabled'] == true,
+          'minutes': msg['minutes'] ?? 1,
+        };
         notifyListeners();
       case 'clip':
         _events.add(BotEvent('clip', (msg['text'] ?? '').toString()));
@@ -380,7 +466,9 @@ class BotConnection extends ChangeNotifier {
         notifyListeners();
       case 'screen_info':
         screenInfo.value = ScreenInfo(
-            (msg['width'] as num?)?.toInt() ?? 1920, (msg['height'] as num?)?.toInt() ?? 1080);
+          (msg['width'] as num?)?.toInt() ?? 1920,
+          (msg['height'] as num?)?.toInt() ?? 1080,
+        );
       case 'screen_error':
         _events.add(BotEvent('screen_error', text, ok: false));
     }
@@ -391,7 +479,11 @@ class BotConnection extends ChangeNotifier {
     if (!online) return;
     send({'type': 'cursor_track', 'on': _foreground, 'hz': viaRemote ? 8 : 20});
     final q = _screenQuality;
-    send({'type': 'screen', 'on': q != null && _foreground, 'quality': q ?? 'medium'});
+    send({
+      'type': 'screen',
+      'on': q != null && _foreground,
+      'quality': q ?? 'medium',
+    });
   }
 
   void setForeground(bool fg) {
@@ -436,16 +528,24 @@ class BotConnection extends ChangeNotifier {
         // not allowed here: try the next folder
       }
     }
-    _events.add(BotEvent('log', 'Couldn\'t save $name on this phone', ok: false));
+    _events.add(
+      BotEvent('log', 'Couldn\'t save $name on this phone', ok: false),
+    );
   }
 
   void requestWorld() => send({'type': 'pet_world'});
 
-  void petFun(String action, [Object? value]) =>
-      send({'type': 'pet_fun', 'action': action, if (value != null) 'value': value});
+  void petFun(String action, [Object? value]) => send({
+    'type': 'pet_fun',
+    'action': action,
+    if (value != null) 'value': value,
+  });
 
-  void petAction(String action, [Object? value]) =>
-      send({'type': 'pet_action', 'action': action, if (value != null) 'value': value});
+  void petAction(String action, [Object? value]) => send({
+    'type': 'pet_action',
+    'action': action,
+    if (value != null) 'value': value,
+  });
 
   static List<Map<String, dynamic>> _routinesFrom(dynamic raw) {
     if (raw is! List) return [];
@@ -454,8 +554,12 @@ class BotConnection extends ChangeNotifier {
         if (r is Map)
           {
             'name': (r['name'] ?? '').toString(),
-            'aliases': [for (final a in (r['aliases'] as List? ?? const [])) a.toString()],
-            'steps': [for (final s in (r['steps'] as List? ?? const [])) s.toString()],
+            'aliases': [
+              for (final a in (r['aliases'] as List? ?? const [])) a.toString(),
+            ],
+            'steps': [
+              for (final s in (r['steps'] as List? ?? const [])) s.toString(),
+            ],
           },
     ];
   }
@@ -484,12 +588,18 @@ class BotConnection extends ChangeNotifier {
       return false;
     }
     sock.broadcastEnabled = true;
-    final targets = <String>{'255.255.255.255', if (broadcast.isNotEmpty) broadcast};
+    final targets = <String>{
+      '255.255.255.255',
+      if (broadcast.isNotEmpty) broadcast,
+    };
     try {
-      for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+      for (final iface in await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      )) {
         for (final a in iface.addresses) {
           final p = a.address.split('.');
-          if (p.length == 4 && !a.isLoopback) targets.add('${p[0]}.${p[1]}.${p[2]}.255');
+          if (p.length == 4 && !a.isLoopback)
+            targets.add('${p[0]}.${p[1]}.${p[2]}.255');
         }
       }
     } catch (_) {}
@@ -512,7 +622,12 @@ class BotConnection extends ChangeNotifier {
   }
 
   /// Send a file to the PC (saved in Downloads\BOT). Returns the PC's message.
-  Future<String> uploadFile(String name, int size, Stream<List<int>> data, void Function(double) onProgress) async {
+  Future<String> uploadFile(
+    String name,
+    int size,
+    Stream<List<int>> data,
+    void Function(double) onProgress,
+  ) async {
     if (!online) throw Exception('Not connected to the PC');
     const chunkSize = 192 * 1024;
     final id = '${DateTime.now().microsecondsSinceEpoch}';
@@ -523,7 +638,8 @@ class BotConnection extends ChangeNotifier {
 
     Future<void> expectAck(Future<Map<String, dynamic>> f) async {
       final r = await f;
-      if (r['type'] == 'file_status' && r['ok'] != true) throw Exception(r['message'] ?? 'Transfer failed');
+      if (r['type'] == 'file_status' && r['ok'] != true)
+        throw Exception(r['message'] ?? 'Transfer failed');
     }
 
     var f = nextEvent();
@@ -556,7 +672,8 @@ class BotConnection extends ChangeNotifier {
     f = nextEvent();
     send({'type': 'file_end', 'id': id});
     final done = await f;
-    if (done['ok'] != true) throw Exception(done['message'] ?? 'Transfer failed');
+    if (done['ok'] != true)
+      throw Exception(done['message'] ?? 'Transfer failed');
     return (done['message'] ?? 'Saved').toString();
   }
 
@@ -597,7 +714,9 @@ class BotConnection extends ChangeNotifier {
     nowPlaying.dispose();
     micState.dispose();
     listenState.dispose();
+    camState.dispose();
     _audio.close();
+    _camFrames.close();
     for (final d in _downloads.values) {
       d.sink.close();
     }

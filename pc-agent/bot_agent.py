@@ -43,6 +43,7 @@ import routines
 import pet_more
 from phone_mic import MIC, has_cable
 from laptop_listen import LISTEN, default_mic
+from laptop_camera import CAMERA
 import pet_ui
 import pet_world
 import reminders
@@ -988,6 +989,23 @@ async def dispatch(sess: Session, msg: dict) -> None:
         ok, message = await LISTEN.start(sess, msg.get("gain", 1.0), bool(msg.get("keep_lid", True)))
         await send(sess.ws, type="listen_state", on=ok, message=message, keep_lid=LISTEN.keep_lid if ok else False,
                    mic=await asyncio.to_thread(default_mic))
+    elif kind == "cam_start":  # see the laptop's camera on the phone
+        ok, message = await CAMERA.start(sess, str(msg.get("quality", "medium")), msg.get("night", True) is not False)
+        await send(sess.ws, type="cam_state", on=ok, message=message, quality=CAMERA.quality,
+                   night=CAMERA.night, index=CAMERA.index)
+    elif kind == "cam_stop":
+        await CAMERA.stop(sess)
+        await send(sess.ws, type="cam_state", on=False, message="Camera off")
+    elif kind == "cam_ack":
+        if CAMERA.owner is sess:
+            CAMERA.ack.set()
+    elif kind == "cam_night":
+        if CAMERA.owner is sess:
+            CAMERA.night = bool(msg.get("on", True))
+    elif kind == "cam_switch":
+        ok, message = await CAMERA.switch(sess)
+        await send(sess.ws, type="cam_state", on=CAMERA.owner is sess, message=message, quality=CAMERA.quality,
+                   night=CAMERA.night, index=CAMERA.index)
     elif kind == "listen_stop":
         await LISTEN.stop(sess)
         await send(sess.ws, type="listen_state", on=False, message="Stopped listening")
@@ -1167,7 +1185,7 @@ def make_handler(cfg: dict):
                    away_alerts=list(ALERTS),
                    features=["cursor", "screen", "touchpad", "keys", "bubble", "ai", "keyword",
                              "routines", "files", "clipboard", "style", "health", "alerts", "gamepad", "pet",
-                             "world", "travel", "find_phone", "music", "notify", "phone_mic", "listen"],
+                             "world", "travel", "find_phone", "music", "notify", "phone_mic", "listen", "camera"],
                    now_playing=_now_playing())
         ALERTS.clear()
         sess = Session(ws)
@@ -1196,6 +1214,7 @@ def make_handler(cfg: dict):
             MIC.stop(sess)
             PET.mic_on = MIC.on
             await LISTEN.stop(sess)
+            await CAMERA.stop(sess)
             sess.close()
             log.info("Phone disconnected (%s)", ip)
 
@@ -1328,6 +1347,7 @@ async def main() -> int:
         await stop_bot
     finally:
         await LISTEN.stop()
+        await CAMERA.stop()
         TRAY.stop()
         for job in jobs:
             job.cancel()

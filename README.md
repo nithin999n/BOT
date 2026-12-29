@@ -169,6 +169,18 @@ Control → **Listen to laptop**: hear the laptop's microphone live on your phon
 - Auto volume boosts quiet rooms; **Record to phone** saves a .wav in Download/BOT.
 - Start listening before you close the lid: a sleeping laptop can't be woken from the phone.
 
+## See the laptop camera 📹 (v1.4)
+
+Control → **Laptop camera**: watch the room live from the laptop's camera on your phone, at home or away
+(Tailscale), with optional live sound.
+
+- **Data saver / Normal / HD** quality, a **Night boost** that brightens a dark room, and the time stamped
+  on every frame. Tap **Hear the room too** to add the laptop mic.
+- Frames are paced to the phone's connection, so a weak link just means fewer frames, not a growing delay.
+- **About the camera light:** on nearly every laptop the camera's LED is wired to the camera's power in
+  hardware — it turns on whenever the camera is on and *cannot* be switched off by software (that's a
+  deliberate privacy safeguard). For watching with no light, use **Listen to laptop** (sound only).
+
 ## Talk through the laptop 🎙️ (v1.2)
 
 App → **Control** → **Talk through laptop**. Speak into the phone and your voice comes out of the laptop.
